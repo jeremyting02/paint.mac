@@ -1,5 +1,42 @@
 import AppKit
 
+enum WorkspaceUnits: Int, CaseIterable {
+    case pixels, inches, centimeters
+
+    var title: String {
+        switch self {
+        case .pixels: return "Pixels"
+        case .inches: return "Inches"
+        case .centimeters: return "Centimeters"
+        }
+    }
+
+    var abbreviation: String {
+        switch self {
+        case .pixels: return "px"
+        case .inches: return "in"
+        case .centimeters: return "cm"
+        }
+    }
+
+    func pixelsPerUnit(dpi: Double) -> CGFloat {
+        switch self {
+        case .pixels: return 1
+        case .inches: return dpi
+        case .centimeters: return dpi / 2.54
+        }
+    }
+
+    func format(_ value: CGFloat, locale: Locale = .current) -> String {
+        if self == .pixels { return String(Int(value)) }
+        return Double(value).formatted(.number.precision(.fractionLength(0...3)).locale(locale))
+    }
+
+    func formatPixels(_ pixels: CGFloat, dpi: Double) -> String {
+        format(pixels / pixelsPerUnit(dpi: dpi))
+    }
+}
+
 struct WorkspacePixelAxis {
     let origin: CGFloat
     let pointPerPixel: CGFloat
@@ -16,10 +53,14 @@ struct WorkspacePixelAxis {
     }
 
     var rulerMajorInterval: CGFloat {
+        majorInterval(minimum: 5)
+    }
+
+    func majorInterval(minimum: CGFloat) -> CGFloat {
         guard pointPerPixel != 0 else { return 1 }
-        let minimum = max(5, 48 / abs(pointPerPixel))
-        let power = pow(10, floor(log10(minimum)))
-        return [power, 2 * power, 5 * power, 10 * power].first(where: { $0 >= minimum }) ?? power
+        let target = max(minimum, 48 / abs(pointPerPixel))
+        let power = pow(10, floor(log10(target)))
+        return [power, 2 * power, 5 * power, 10 * power].first(where: { $0 >= target }) ?? power
     }
 }
 
@@ -27,6 +68,8 @@ final class WorkspaceRuler: NSRulerView {
     private weak var canvas: CanvasView?
     var pixelCount: Int = 0 { didSet { needsDisplay = true } }
     var pointer: CGFloat? { didSet { if oldValue != pointer { needsDisplay = true } } }
+    var units = WorkspaceUnits.pixels { didSet { if oldValue != units { needsDisplay = true } } }
+    var dpi = ImageResolution.standard.horizontal { didSet { if oldValue != dpi { needsDisplay = true } } }
 
     init(scrollView: NSScrollView, canvas: CanvasView, orientation: NSRulerView.Orientation) {
         self.canvas = canvas
@@ -49,9 +92,11 @@ final class WorkspaceRuler: NSRulerView {
         let axis = horizontal
             ? WorkspacePixelAxis(origin: image.minX, pointPerPixel: image.width / CGFloat(pixelCount))
             : WorkspacePixelAxis(origin: top, pointPerPixel: (bottom - top) / CGFloat(pixelCount))
-        let interval = axis.rulerMajorInterval / 5
+        let pixelsPerUnit = units.pixelsPerUnit(dpi: dpi)
+        let displayAxis = WorkspacePixelAxis(origin: axis.origin, pointPerPixel: axis.pointPerPixel * pixelsPerUnit)
+        let interval = displayAxis.majorInterval(minimum: units == .pixels ? 5 : 0.001) / 5
         let visible = horizontal ? rect.minX...rect.maxX : rect.minY...rect.maxY
-        guard let indices = axis.pixels(in: visible, every: interval) else { return }
+        guard let indices = displayAxis.pixels(in: visible, every: interval) else { return }
 
         if let selection = canvas.imageSelection {
             let start = axis.point(at: horizontal ? selection.minX : selection.minY)
@@ -71,19 +116,19 @@ final class WorkspaceRuler: NSRulerView {
         let ticks = NSBezierPath()
         ticks.lineWidth = 0.5
         for index in indices {
-            let pixel = CGFloat(index) * interval
-            guard pixel >= 0, pixel <= CGFloat(pixelCount) else { continue }
-            let point = axis.point(at: pixel)
+            let value = CGFloat(index) * interval
+            guard value >= 0, value * pixelsPerUnit <= CGFloat(pixelCount) else { continue }
+            let point = displayAxis.point(at: value)
             let major = index.isMultiple(of: 5)
             let length: CGFloat = major ? 8 : 4
             if horizontal {
                 ticks.move(to: NSPoint(x: point, y: bounds.maxY))
                 ticks.line(to: NSPoint(x: point, y: bounds.maxY - length))
-                if major { String(Int(pixel)).draw(at: NSPoint(x: point + 2, y: bounds.minY), withAttributes: attributes) }
+                if major { units.format(value).draw(at: NSPoint(x: point + 2, y: bounds.minY), withAttributes: attributes) }
             } else {
                 ticks.move(to: NSPoint(x: bounds.maxX, y: point))
                 ticks.line(to: NSPoint(x: bounds.maxX - length, y: point))
-                if major { String(Int(pixel)).draw(at: NSPoint(x: bounds.minX + 2, y: point), withAttributes: attributes) }
+                if major { units.format(value).draw(at: NSPoint(x: bounds.minX + 2, y: point), withAttributes: attributes) }
             }
         }
         ticks.stroke()

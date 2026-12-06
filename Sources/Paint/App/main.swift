@@ -29,7 +29,12 @@ fileMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)
 fileMenu.addItem(withTitle: "Save", action: #selector(NSDocument.save(_:)), keyEquivalent: "s")
 let saveAs = fileMenu.addItem(withTitle: "Save As…", action: #selector(NSDocument.saveAs(_:)), keyEquivalent: "s")
 saveAs.keyEquivalentModifierMask = [.command, .shift]
+let saveAll = fileMenu.addItem(withTitle: "Save All", action: #selector(WorkspaceDocuments.saveAll(_:)), keyEquivalent: "s")
+saveAll.keyEquivalentModifierMask = [.command, .option]
+MainActor.assumeIsolated { saveAll.target = WorkspaceDocuments.shared }
 fileMenu.addItem(withTitle: "Export…", action: #selector(PaintDocument.exportImage(_:)), keyEquivalent: "")
+fileMenu.addItem(.separator())
+fileMenu.addItem(withTitle: "Print…", action: #selector(NSDocument.printDocument(_:)), keyEquivalent: "p")
 fileItem.submenu = fileMenu
 
 let editItem = menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "")
@@ -70,8 +75,21 @@ editItem.submenu = editMenu
 
 let viewMenu = NSMenu(title: "View")
 menu.addItem(withTitle: "View", action: nil, keyEquivalent: "").submenu = viewMenu
+for command in WorkspaceZoom.Command.allCases {
+    let item = viewMenu.addItem(withTitle: command.title, action: #selector(PaintDocument.zoomWorkspace(_:)),
+                                keyEquivalent: command.key)
+    item.tag = command.rawValue
+    if command == .selection { item.keyEquivalentModifierMask = [.command, .shift] }
+}
+viewMenu.addItem(.separator())
 viewMenu.addItem(withTitle: "Rulers", action: #selector(PaintDocument.toggleWorkspaceRulers(_:)), keyEquivalent: "")
 viewMenu.addItem(withTitle: "Pixel Grid", action: #selector(PaintDocument.toggleWorkspaceGrid(_:)), keyEquivalent: "")
+viewMenu.addItem(.separator())
+for units in WorkspaceUnits.allCases {
+    let item = viewMenu.addItem(withTitle: units.title, action: #selector(PaintDocument.changeWorkspaceUnits(_:)),
+                                keyEquivalent: "")
+    item.tag = units.rawValue
+}
 
 let imageItem = menu.addItem(withTitle: "Image", action: nil, keyEquivalent: "")
 let imageMenu = NSMenu(title: "Image")
@@ -98,11 +116,28 @@ for command in PaintDocument.LayerCommand.allCases {
     let item = layerMenu.addItem(withTitle: command.title, action: #selector(PaintDocument.layerCommand(_:)), keyEquivalent: "")
     item.tag = command.rawValue
     switch command {
+    case .add:
+        item.keyEquivalent = "n"
+        item.keyEquivalentModifierMask = [.command, .shift]
+    case .delete:
+        item.keyEquivalent = String(UnicodeScalar(Int(NSDeleteFunctionKey))!)
+        item.keyEquivalentModifierMask = [.command, .shift]
     case .duplicate:
         item.keyEquivalent = "d"
         item.keyEquivalentModifierMask = [.command, .shift]
     case .mergeDown:
         item.keyEquivalent = "m"
+    case .toggleVisibility:
+        item.keyEquivalent = ","
+        item.keyEquivalentModifierMask = [.command, .shift]
+    case .selectTop, .selectAbove, .selectBelow, .selectBottom, .moveToTop, .moveUp, .moveDown, .moveToBottom:
+        let up = [.selectTop, .selectAbove, .moveToTop, .moveUp].contains(command)
+        item.keyEquivalent = String(UnicodeScalar(Int(up ? NSPageUpFunctionKey : NSPageDownFunctionKey))!)
+        let moves = [.moveToTop, .moveUp, .moveDown, .moveToBottom].contains(command)
+        let end = [.selectTop, .selectBottom, .moveToTop, .moveToBottom].contains(command)
+        item.keyEquivalentModifierMask = .option
+        if moves { item.keyEquivalentModifierMask.insert(.shift) }
+        if end { item.keyEquivalentModifierMask.insert(.command) }
     case .properties:
         layerMenu.insertItem(.separator(), at: layerMenu.numberOfItems - 1)
         item.keyEquivalent = String(UnicodeScalar(Int(NSF4FunctionKey))!)

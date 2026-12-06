@@ -45,6 +45,46 @@ struct CanvasNavigationTests {
         #expect(document.historyEntries == ["New Image"])
     }
 
+    @Test func zoomToSelectionFitsRepeatsAndLeavesHistoryAlone() throws {
+        let (document, canvas, scroll) = try editor()
+        defer { document.close() }
+        let command = NSMenuItem(title: WorkspaceZoom.Command.selection.title,
+                                 action: #selector(PaintDocument.zoomWorkspace(_:)), keyEquivalent: "")
+        command.tag = WorkspaceZoom.Command.selection.rawValue
+        #expect(!document.validateUserInterfaceItem(command))
+
+        let image = try #require(document.image)
+        let rect = CGRect(x: 32, y: 96, width: 128, height: 64)
+        let outline = try #require(SelectionOutline(rect: rect))
+        canvas.setSelection(outline)
+        #expect(document.validateUserInterfaceItem(command))
+        document.zoomWorkspace(command)
+        let viewport = scroll.contentView.bounds
+        let displayed = canvas.canvasImageRect
+        let scale = displayed.width / CGFloat(image.width)
+        #expect(abs(viewport.midX - displayed.minX - rect.midX * scale) < 1)
+        #expect(abs(viewport.midY - displayed.minY - rect.midY * scale) < 1)
+        #expect(abs(max(rect.width * scale / viewport.width, rect.height * scale / viewport.height) - 1) < 0.003)
+
+        let percent = canvas.displayedZoomPercent
+        document.zoomWorkspace(command)
+        #expect(canvas.displayedZoomPercent == percent)
+        #expect(scroll.contentView.bounds == viewport)
+        #expect(canvas.selectionOutline == outline)
+        #expect(document.historyEntries == ["New Image"])
+    }
+
+    @Test func fitDoesNotEnlargeAnImageThatAlreadyFits() throws {
+        _ = NSApplication.shared
+        let document = try #require(PaintDocument.newImage(width: 16, height: 16, resolution: .standard))
+        document.showWindows()
+        defer { document.close() }
+        let editor = try #require(document.editor)
+        editor.layoutSubtreeIfNeeded()
+        editor.canvas.setZoom(nil)
+        #expect(editor.canvas.displayedZoomPercent == 100)
+    }
+
     @Test func editableDraftsUseTheCursorForTheirNextDrag() throws {
         let (document, canvas, _) = try editor()
         defer { document.close() }

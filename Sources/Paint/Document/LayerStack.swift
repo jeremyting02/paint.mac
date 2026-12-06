@@ -115,11 +115,12 @@ struct PaintLayer {
 }
 
 struct LayerStack {
+    static let maximumDimension = 4096
     private static let layerLimit = 128
     private static let documentPixelLimit = 64 * 1024 * 1024
 
     static func supportsCanvas(width: Int, height: Int) -> Bool {
-        (1...4096).contains(width) && (1...4096).contains(height) && width * height <= 8_388_608
+        (1...maximumDimension).contains(width) && (1...maximumDimension).contains(height)
     }
 
     static func layerCapacity(width: Int, height: Int) -> Int {

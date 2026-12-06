@@ -20,6 +20,6 @@ struct NewImageTests {
 
     @Test func invalidCanvasDimensionsAreRejectedBeforeCreatingADocument() {
         #expect(PaintDocument.newImage(width: 0, height: 1, resolution: .standard) == nil)
-        #expect(PaintDocument.newImage(width: 4096, height: 4096, resolution: .standard) == nil)
+        #expect(PaintDocument.newImage(width: 4096, height: 4097, resolution: .standard) == nil)
     }
 }

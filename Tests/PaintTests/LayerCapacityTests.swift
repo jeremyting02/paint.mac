@@ -20,6 +20,8 @@ struct LayerCapacityTests {
     @Test func maximumLayerCountAlsoRespectsDocumentPixelBudget() throws {
         #expect(LayerStack.layerCapacity(width: 2, height: 2) == 128)
         #expect(LayerStack.layerCapacity(width: 4096, height: 2048) == 8)
+        #expect(LayerStack.layerCapacity(width: 4096, height: 4096) == 4)
+        #expect(LayerStack.layerCapacity(width: 4097, height: 1) == 0)
         let single = try #require(LayerStack.blank(width: 1, height: 1))
         let layers = Array(repeating: single.activeLayer, count: 9)
         let stack = LayerStack(layers: layers, active: 8)
@@ -29,5 +31,17 @@ struct LayerCapacityTests {
         #expect(throws: PDNError.self) {
             try stack.resizedImage(width: 4096, height: 2048, sampling: .nearest, linearLight: false)
         }
+    }
+
+    @Test func square4KCanvasesSaveReopenAndExport() throws {
+        var stack = try #require(LayerStack.blank(width: 4096, height: 4096))
+        try stack.insertBlankLayer()
+        let reopened = try PDNFile.read(PDNFile.write(stack))
+        #expect(reopened.layers.count == 2)
+        #expect(reopened.activeLayer.image.height == 4096)
+        #expect(reopened.activeLayer.image.width == 4096)
+        let flat = try PaintFiles.readRaster(PaintFiles.rasterData(reopened, as: .png), expected: .png)
+        #expect(flat.width == 4096)
+        #expect(flat.height == 4096)
     }
 }

@@ -432,13 +432,26 @@ final class CanvasView: NSView, NSTextViewDelegate {
         updateViewport(recenter: true)
     }
 
+    func zoomToSelection() {
+        guard let image = document?.image else { return }
+        let bounds = selection.intersection(canvasBounds(for: image))
+        guard !bounds.isEmpty else { return }
+        zoomToImageRegion(bounds, imageSize: CGSize(width: image.width, height: image.height))
+    }
+
+    var canZoomToSelection: Bool {
+        guard let image = document?.image else { return false }
+        return !selection.intersection(canvasBounds(for: image)).isEmpty
+    }
+
     func updateViewport(anchor: CGPoint? = nil, recenter: Bool = false) {
         guard let scrollView = enclosingScrollView, let image = document?.image else { return }
         let viewport = scrollView.contentSize
         guard viewport.width > 0, viewport.height > 0 else { return }
         let clip = scrollView.contentView
         let scale = zoomPercent.map { $0 / (100 * backingScale) }
-            ?? min(max(1, viewport.width - 2 * margin) / CGFloat(image.width),
+            ?? min(1 / backingScale,
+                   max(1, viewport.width - 2 * margin) / CGFloat(image.width),
                    max(1, viewport.height - 2 * margin) / CGFloat(image.height))
         let width = CGFloat(image.width) * scale
         let height = CGFloat(image.height) * scale
@@ -744,19 +757,27 @@ final class CanvasView: NSView, NSTextViewDelegate {
         let region = zoomMarquee
         zoomDrag = nil
         needsDisplay = true
-        guard let region, region.width >= 4, region.height >= 4, let scrollView = enclosingScrollView else {
+        guard let region, region.width >= 4, region.height >= 4, let image = document?.image else {
             stepZoom(1, at: event.locationInWindow)
             return
         }
-        let viewport = scrollView.contentSize
-        let centerX = (region.midX - imageRect.minX) / imageRect.width
-        let centerY = (region.midY - imageRect.minY) / imageRect.height
-        let factor = min(viewport.width / region.width, viewport.height / region.height)
-        zoomPercent = min(Self.zoomSteps.last ?? 10_000, max(1, displayedZoomPercent * factor))
-        updateViewport()
-        scroll(to: CGPoint(x: imageRect.minX + centerX * imageRect.width - viewport.width / 2,
-                           y: imageRect.minY + centerY * imageRect.height - viewport.height / 2), in: scrollView)
+        let first = imagePoint(region.origin)
+        let last = imagePoint(CGPoint(x: region.maxX, y: region.maxY))
+        zoomToImageRegion(CGRect(x: first.x, y: first.y, width: last.x - first.x, height: last.y - first.y),
+                          imageSize: CGSize(width: image.width, height: image.height))
         updateCanvasCursor(at: convert(event.locationInWindow, from: nil))
+    }
+
+    private func zoomToImageRegion(_ region: CGRect, imageSize: CGSize) {
+        guard let scrollView = enclosingScrollView else { return }
+        let viewport = scrollView.contentSize
+        guard viewport.width > 0, viewport.height > 0 else { return }
+        let scale = min(viewport.width / region.width, viewport.height / region.height)
+        zoomPercent = min(Self.zoomSteps.last ?? 10_000, max(1, scale * backingScale * 100))
+        updateViewport()
+        scroll(to: CGPoint(x: imageRect.minX + region.midX / imageSize.width * imageRect.width - viewport.width / 2,
+                           y: imageRect.minY + region.midY / imageSize.height * imageRect.height - viewport.height / 2),
+               in: scrollView)
     }
 
     override func otherMouseDown(with event: NSEvent) {
