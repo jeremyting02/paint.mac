@@ -11,4 +11,6 @@ sh build.sh
 open .build/paint.mac.app
 ```
 
+paint.mac quits when you close the last image tab and its editor window.
+
 [User guide](docs/USER_GUIDE.md) · [Paint.NET 5.2 compatibility](docs/PARITY_5_2.md) · [MIT license](LICENSE)

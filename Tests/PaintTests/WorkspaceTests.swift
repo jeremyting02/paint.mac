@@ -371,8 +371,9 @@ struct WorkspaceTests {
         #expect(workspace.entries.map(\.id) == [secondID])
         #expect(second.windowForSheet === window)
         #expect(window.contentView === secondEditor)
-        second.close()
+        window.performClose(nil)
         #expect(workspace.entries.isEmpty)
+        #expect(!window.isVisible)
     }
 
     @Test func editorTogglesRulersAndGridIndependently() {

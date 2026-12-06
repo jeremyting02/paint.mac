@@ -1,6 +1,14 @@
 import AppKit
 
+private final class PaintApplicationDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+}
+
 let app = NSApplication.shared
+private let appDelegate = PaintApplicationDelegate()
+app.delegate = appDelegate
 app.setActivationPolicy(.regular)
 // The workspace groups its document windows explicitly, independent of the system preference.
 NSWindow.allowsAutomaticWindowTabbing = false
