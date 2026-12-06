@@ -56,6 +56,7 @@ extension RasterFilter {
         coreImage("Sepia", [.init("Intensity", 0...100, 100)]) { image, values in
             image.applyingFilter("CISepiaTone", parameters: [kCIInputIntensityKey: values[0] / 100])
         },
+        transparencyAdjustment,
         coreImage("Temperature and Tint", [.init("Temperature", 1000...15000, 6500, step: 50),
                                            .init("Tint", -150...150, 0)]) { image, values in
             image.applyingFilter("CITemperatureAndTint", parameters: [
@@ -63,7 +64,7 @@ extension RasterFilter {
                 "inputTargetNeutral": CIVector(x: values[0], y: values[1])
             ])
         }
-    ]
+    ] + boltBaitAdjustments
 
     private static let posterize = Self("Posterize", [
         .init("Red Levels", 2...64, 16), .init("Green Levels", 2...64, 16), .init("Blue Levels", 2...64, 16),

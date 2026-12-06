@@ -12,3 +12,5 @@ open .build/paint.mac.app
 ```
 
 [User guide](docs/USER_GUIDE.md) · [Paint.NET 5.2 compatibility](docs/PARITY_5_2.md) · [MIT license](LICENSE)
+
+The Adjustments and Effects menus include native commands for the BoltBait Plugin Pack catalog. See the [BoltBait compatibility report](docs/PARITY_5_2.md#boltbait-plugin-pack) for tested behavior and remaining differences.

@@ -9,7 +9,16 @@ extension PaintDocument {
 
     @objc func applyAdjustment(_ sender: NSMenuItem) {
         guard RasterFilter.adjustments.indices.contains(sender.tag) else { return }
-        showFilter(RasterFilter.adjustments[sender.tag])
+        let filter = RasterFilter.adjustments[sender.tag]
+        if filter.title == RasterFilter.transparencyAdjustment.title {
+            let secondary = editor?.canvas.secondaryColor.usingColorSpace(.sRGB)?.cgColor
+            let inWorkingSpace = stack.flatMap { stack in
+                secondary?.converted(to: stack.workingColorSpace, intent: .defaultIntent, options: nil)
+            }
+            showFilter(RasterFilter.transparencyAdjustment(fill: inWorkingSpace))
+        } else {
+            showFilter(filter)
+        }
     }
 
     @objc func applyEffect(_ sender: NSMenuItem) {
@@ -101,7 +110,9 @@ extension PaintDocument {
     func commitFilter(_ filter: RasterFilter, input: RasterFilter.Input, layer: PaintLayer, values: [Double]) {
         guard let stack, stack.active == input.layerIndex, stack.activeLayer.image === input.layer.image,
               stack.activeLayer.pdnPixels == input.layer.pdnPixels else { return }
-        if filter.category != nil { Self.lastEffect = (filter, values) }
+        if filter.category != nil || RasterFilter.effects.contains(where: { $0.title == filter.title && $0.category == nil }) {
+            Self.lastEffect = (filter, values)
+        }
         guard stack.activeLayer.image !== layer.image else { return }
         var updated = stack.activeLayer
         updated.image = layer.image

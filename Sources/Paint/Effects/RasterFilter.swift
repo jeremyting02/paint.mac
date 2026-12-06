@@ -12,6 +12,7 @@ struct RasterFilter {
         let initial: Double
         let step: Double
         let choices: [String]?
+        let isColor: Bool
 
         init(_ title: String, _ range: ClosedRange<Double>, _ initial: Double, step: Double = 1) {
             self.title = title
@@ -19,6 +20,7 @@ struct RasterFilter {
             self.initial = initial
             self.step = step
             choices = nil
+            isColor = false
         }
 
         init(_ title: String, choices: [String], initial: Int = 0) {
@@ -28,6 +30,16 @@ struct RasterFilter {
             self.initial = Double(initial)
             step = 1
             self.choices = choices
+            isColor = false
+        }
+
+        init(_ title: String, color: UInt32) {
+            self.title = title
+            range = 0...Double(UInt32.max)
+            initial = Double(color)
+            step = 1
+            choices = nil
+            isColor = true
         }
 
         func snapped(_ value: Double) -> Double {
@@ -41,6 +53,7 @@ struct RasterFilter {
     let controls: [Control]
     let editor: Editor?
     typealias Renderer = (Data, Int, Int, CGColorSpace, Data?, [Double], () -> Bool) -> Data?
+    private let clipsToSelection: Bool
     private let process: Renderer
     private let previewProcess: Renderer?
     var hasPreviewRenderer: Bool { previewProcess != nil }
@@ -65,18 +78,20 @@ struct RasterFilter {
     }
 
     init(_ title: String, category: String? = nil, _ controls: [Control] = [], editor: Editor? = nil,
-         renderSelected: @escaping (Data, Int, Int, Data?, [Double], () -> Bool) -> Data?) {
-        self.init(title, category: category, controls, editor: editor) { pixels, width, height, _, mask, values, cancelled in
+         clipsToSelection: Bool = true, renderSelected: @escaping (Data, Int, Int, Data?, [Double], () -> Bool) -> Data?) {
+        self.init(title, category: category, controls, editor: editor, clipsToSelection: clipsToSelection) {
+            pixels, width, height, _, mask, values, cancelled in
             renderSelected(pixels, width, height, mask, values, cancelled)
         }
     }
 
     init(_ title: String, category: String?, _ controls: [Control], editor: Editor? = nil,
-         preview: Renderer? = nil, renderInColorSpace: @escaping Renderer) {
+         preview: Renderer? = nil, clipsToSelection: Bool = true, renderInColorSpace: @escaping Renderer) {
         self.title = title
         self.category = category
         self.controls = controls
         self.editor = editor
+        self.clipsToSelection = clipsToSelection
         process = renderInColorSpace
         previewProcess = preview
     }
@@ -111,7 +126,7 @@ struct RasterFilter {
                   var result = accelerated ?? filter.process(pixels, width, height, colorSpace, mask, settings, isCancelled),
                   result.count == pixels.count, !isCancelled() else { return nil }
             // SelectionOutline supplies a binary mask in top-to-bottom pixel order.
-            if let mask {
+            if filter.clipsToSelection, let mask {
                 result.withUnsafeMutableBytes { (output: UnsafeMutableRawBufferPointer) in
                     pixels.withUnsafeBytes { (original: UnsafeRawBufferPointer) in
                         mask.withUnsafeBytes { (coverage: UnsafeRawBufferPointer) in
@@ -171,16 +186,21 @@ struct RasterFilter {
     static func coreImage(_ title: String, category: String? = nil, _ controls: [Control] = [],
                           _ transform: @escaping (CIImage, [Double]) -> CIImage) -> Self {
         Self(title, category: category, controls) { pixels, width, height, colorSpace, _, values, _ in
-            guard let image = BGRA8.image(from: pixels, width: width, height: height, colorSpace: colorSpace)
-            else { return nil }
-            let input = CIImage(cgImage: image)
-            let output = transform(input, values)
-            if output === input { return pixels }
-            let extent = input.extent
-            guard let rendered = context.createCGImage(output, from: extent, format: .RGBA8, colorSpace: colorSpace)
-                ?? softwareContext.createCGImage(output, from: extent, format: .RGBA8, colorSpace: colorSpace)
-            else { return nil }
-            return BGRA8.pixels(from: rendered, in: colorSpace)
+            renderCoreImage(pixels, width: width, height: height, colorSpace: colorSpace) { transform($0, values) }
         }
+    }
+
+    static func renderCoreImage(_ pixels: Data, width: Int, height: Int, colorSpace: CGColorSpace,
+                                transform: (CIImage) -> CIImage) -> Data? {
+        guard let image = BGRA8.image(from: pixels, width: width, height: height, colorSpace: colorSpace)
+        else { return nil }
+        let input = CIImage(cgImage: image)
+        let output = transform(input)
+        if output === input { return pixels }
+        let extent = input.extent
+        guard let rendered = context.createCGImage(output, from: extent, format: .RGBA8, colorSpace: colorSpace)
+            ?? softwareContext.createCGImage(output, from: extent, format: .RGBA8, colorSpace: colorSpace)
+        else { return nil }
+        return BGRA8.pixels(from: rendered, in: colorSpace)
     }
 }

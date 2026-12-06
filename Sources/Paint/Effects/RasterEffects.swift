@@ -2,7 +2,7 @@ import CoreImage
 
 extension RasterFilter {
     static let effects = (primaryEffects + spatialEffects + renderEffects + colorEffects + artisticEffects
-                          + distortionEffects + blurEffects).sorted { $0.title < $1.title }
+                          + distortionEffects + blurEffects + boltBaitEffects + boltBaitEdgeEffects + boltBaitPhotoEffects + boltBaitRenderEffects + [SeamCarving.filter]).sorted { $0.title < $1.title }
 
     private static let primaryEffects: [Self] = [
         coreImage("Gaussian Blur", category: "Blurs", [.init("Radius", 0...200, 2)]) { image, values in

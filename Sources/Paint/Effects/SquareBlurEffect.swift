@@ -25,7 +25,7 @@ enum SquareBlurEffect {
         return wrapped < count ? wrapped : period - 1 - wrapped
     }
 
-    private static func blur(_ pixels: Data, width: Int, height: Int, radius: Int,
+    static func blur(_ pixels: Data, width: Int, height: Int, radius: Int,
                              transfer: LinearEffectTransfer, isCancelled: () -> Bool) -> Data? {
         let diameter = 2 * radius + 1
         let area = Double(diameter * diameter)

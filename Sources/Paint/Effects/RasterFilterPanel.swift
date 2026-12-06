@@ -4,11 +4,13 @@ final class RasterFilterPanel: NSPanel, NSTextFieldDelegate {
     private enum Field {
         case numeric(NSSlider, NSTextField)
         case choice(NSPopUpButton)
+        case color(NSColorWell)
 
         @MainActor var value: Double {
             switch self {
             case let .numeric(slider, _): return slider.doubleValue
             case let .choice(popup): return Double(popup.indexOfSelectedItem)
+            case let .color(well): return Double(WorkspaceColor(well.color).argb)
             }
         }
 
@@ -19,6 +21,8 @@ final class RasterFilterPanel: NSPanel, NSTextFieldDelegate {
                 field.stringValue = RasterFilterPanel.valueText(value)
             case let .choice(popup):
                 popup.selectItem(at: Int(value))
+            case let .color(well):
+                well.color = WorkspaceColor.fromARGB(UInt32(value))
             }
         }
     }
@@ -81,7 +85,17 @@ final class RasterFilterPanel: NSPanel, NSTextFieldDelegate {
         for (index, control) in filter.controls.enumerated() {
             let label = NSTextField(labelWithString: control.title)
             let row: NSStackView
-            if let choices = control.choices {
+            if control.isColor {
+                let well = NSColorWell()
+                well.color = WorkspaceColor.fromARGB(UInt32(control.initial))
+                if #available(macOS 14.0, *) { well.supportsAlpha = true }
+                well.isContinuous = true
+                well.target = self
+                well.action = #selector(changeColor(_:))
+                well.setAccessibilityLabel(control.title)
+                fields.append(.color(well))
+                row = NSStackView(views: [label, well])
+            } else if let choices = control.choices {
                 let popup = NSPopUpButton()
                 popup.addItems(withTitles: choices)
                 popup.selectItem(at: Int(control.initial))
@@ -164,6 +178,7 @@ final class RasterFilterPanel: NSPanel, NSTextFieldDelegate {
         revision += 1
         renderRequest?.cancel()
         renderRequest = nil
+        for case let .color(well) in fields { well.deactivate() }
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -189,6 +204,7 @@ final class RasterFilterPanel: NSPanel, NSTextFieldDelegate {
     }
 
     @objc private func changeChoice(_ sender: NSPopUpButton) { updatePreview() }
+    @objc private func changeColor(_ sender: NSColorWell) { updatePreview() }
 
     @objc private func changeLink(_ sender: NSButton) {
         updateLinkedChannels(from: lastEditedRGBChannel)
