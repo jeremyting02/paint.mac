@@ -10,7 +10,8 @@ enum PDNError: LocalizedError {
     var failureReason: String? {
         switch self {
         case .invalid: return "The file is damaged or is not a supported Paint.NET project."
-        case .tooLarge: return "Paint.NET projects can have up to eight layers and 4,096 pixels per side, with at most 8,388,608 pixels per layer."
+        case .tooLarge:
+            return "This project exceeds the supported size. Canvases can be up to 4,096 pixels per side, with up to 128 layers and 256 MiB of raw layer pixels."
         case let .unsupported(setting): return "This Paint.NET project uses an unsupported setting: \(setting)."
         }
     }

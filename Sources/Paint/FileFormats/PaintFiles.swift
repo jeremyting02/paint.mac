@@ -68,10 +68,17 @@ enum RasterFormat: String, CaseIterable {
 }
 
 enum PaintFiles {
+    enum PNGDepth: String, CaseIterable {
+        case autoDetect = "Auto-detect"
+        case rgba32 = "32-bit"
+        case rgb24 = "24-bit"
+    }
+
     struct Raster {
         let image: CGImage
         let resolution: ImageResolution?
         let colorProfile: RGBColorProfile?
+        let metadata: [PDNMetadata]
     }
 
     static func readClipboardImage(_ data: Data) -> CGImage? { try? readRaster(data) }
@@ -112,7 +119,7 @@ enum PaintFiles {
 
         guard LayerStack.supportsCanvas(width: width, height: height) else {
             throw CocoaError(.fileReadTooLarge, userInfo: [
-                NSLocalizedDescriptionKey: "Images can be at most 4,096 pixels per side and 8,388,608 pixels total."
+                NSLocalizedDescriptionKey: "Images can be at most \(LayerStack.maximumDimension.formatted()) pixels per side."
             ])
         }
 
@@ -145,18 +152,29 @@ enum PaintFiles {
             raster = image
         }
         return Raster(image: raster, resolution: (5...8).contains(orientation) ? resolution?.transposed : resolution,
-                      colorProfile: profile)
+                      colorProfile: profile, metadata: format == .png ? PNGTextMetadata.read(from: data) : [])
     }
 
     static func pngData(_ image: CGImage) throws -> Data { try rasterData(image, as: .png) }
 
     static func rasterData(_ stack: LayerStack, as format: RasterFormat, quality: Double = 0.9) throws -> Data {
         guard let image = stack.flattenedLayer()?.image else { throw CocoaError(.fileWriteUnknown) }
-        return try rasterData(image, as: format, quality: quality, resolution: stack.resolution)
+        return try rasterData(image, as: format, quality: quality, resolution: stack.resolution, metadata: stack.metadata)
     }
 
     static func rasterData(_ image: CGImage, as format: RasterFormat, quality: Double = 0.9,
-                           resolution: ImageResolution? = nil) throws -> Data {
+                           resolution: ImageResolution? = nil, pngDepth: PNGDepth? = nil,
+                           metadata: [PDNMetadata] = []) throws -> Data {
+        if format == .png {
+            let data = if let pngDepth { try pngData(image, depth: pngDepth, resolution: resolution) }
+                       else { try encodeRaster(image, as: format, quality: quality, resolution: resolution) }
+            return PNGTextMetadata.appending(metadata, to: data)
+        }
+        return try encodeRaster(image, as: format, quality: quality, resolution: resolution)
+    }
+
+    private static func encodeRaster(_ image: CGImage, as format: RasterFormat, quality: Double,
+                                     resolution: ImageResolution?) throws -> Data {
         let bytes = NSMutableData()
         let failure = CocoaError(.fileWriteUnknown, userInfo: [
             NSLocalizedDescriptionKey: "The installed encoder could not export this image as \(format.displayName)."
@@ -197,5 +215,87 @@ enum PaintFiles {
         CGImageDestinationAddImage(destination, output, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw failure }
         return bytes as Data
+    }
+
+    private static func pngData(_ image: CGImage, depth: PNGDepth, resolution: ImageResolution?) throws -> Data {
+        let colorSpace = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? BGRA8.sRGB
+        func encode(_ image: CGImage) throws -> Data {
+            try encodeRaster(image, as: .png, quality: 0.9, resolution: resolution)
+        }
+        func encodeOpaque() throws -> Data {
+            guard let bitmap = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                                         bytesPerRow: 0, space: colorSpace,
+                                         bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            else { throw CocoaError(.fileWriteUnknown) }
+            let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            bitmap.setFillColor(red: 1, green: 1, blue: 1, alpha: 1)
+            bitmap.fill(bounds)
+            bitmap.draw(image, in: bounds)
+            guard let opaque = bitmap.makeImage() else { throw CocoaError(.fileWriteUnknown) }
+            return try encode(opaque)
+        }
+
+        if depth == .rgb24 { return try encodeOpaque() }
+        guard let pixels = BGRA8.pixels(from: image, in: colorSpace),
+              let straight = BGRA8.image(from: pixels, width: image.width, height: image.height, colorSpace: colorSpace)
+        else { throw CocoaError(.fileWriteUnknown) }
+        if depth == .rgba32 { return try encode(straight) }
+        let isOpaque = pixels.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            stride(from: 3, to: bytes.count, by: 4).allSatisfy { bytes[$0] == 255 }
+        }
+        guard isOpaque else { return try encode(straight) }
+        let opaque = try encodeOpaque()
+        // Image I/O can omit the base ICC profile when encoding an indexed image.
+        guard colorSpace == BGRA8.sRGB,
+              let indexed = indexedPNGImage(pixels, width: image.width, height: image.height, colorSpace: colorSpace),
+              let smaller = try? encode(indexed), smaller.count < opaque.count else { return opaque }
+        return smaller
+    }
+
+    private static func indexedPNGImage(_ pixels: Data, width: Int, height: Int,
+                                        colorSpace: CGColorSpace) -> CGImage? {
+        var palette = [UInt8]()
+        var entries = [UInt32: UInt8]()
+        var indices = Data()
+        indices.reserveCapacity(width * height)
+        let fits = pixels.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            for offset in stride(from: 0, to: bytes.count, by: 4) {
+                let key = bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+                if let index = entries[key] {
+                    indices.append(index)
+                } else {
+                    guard entries.count < 256 else { return false }
+                    let index = UInt8(entries.count)
+                    entries[key] = index
+                    palette.append(contentsOf: [bytes[offset + 2], bytes[offset + 1], bytes[offset]])
+                    indices.append(index)
+                }
+            }
+            return true
+        }
+        guard fits, let indexed = CGColorSpace(indexedBaseSpace: colorSpace, last: entries.count - 1,
+                                               colorTable: palette) else { return nil }
+        let bits = entries.count <= 16 ? 4 : 8
+        let rowBytes = (width * bits + 7) / 8
+        let packed: Data
+        if bits == 4 {
+            var rows = Data(count: rowBytes * height)
+            rows.withUnsafeMutableBytes { (bytes: UnsafeMutableRawBufferPointer) in
+                for y in 0..<height {
+                    for x in 0..<width {
+                        let index = indices[y * width + x]
+                        let offset = y * rowBytes + x / 2
+                        bytes[offset] |= x.isMultiple(of: 2) ? index << 4 : index
+                    }
+                }
+            }
+            packed = rows
+        } else {
+            packed = indices
+        }
+        guard let provider = CGDataProvider(data: packed as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: bits, bitsPerPixel: bits,
+                       bytesPerRow: rowBytes, space: indexed, bitmapInfo: [], provider: provider,
+                       decode: nil, shouldInterpolate: false, intent: .defaultIntent)
     }
 }

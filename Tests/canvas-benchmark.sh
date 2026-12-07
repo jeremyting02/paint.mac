@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 
 mode=
 case "${1:-}" in
-    --initial|--move|--move-rotation|--move-selection|--metal-canvas|--transparent-edge) mode=$1; shift ;;
+    --initial|--initial-square|--move|--move-rotation|--move-selection|--metal-canvas|--transparent-edge) mode=$1; shift ;;
 esac
 
 metal_mode=false
@@ -12,6 +12,7 @@ case "$mode" in --move-rotation|--move-selection|--metal-canvas) metal_mode=true
 
 if [ "$#" -gt 1 ] || { [ "$mode" = --metal-canvas ] && [ "$#" -ne 0 ]; }; then
     echo "Usage: sh Tests/canvas-benchmark.sh [--initial|--move] [baseline-ref]" >&2
+    echo "       sh Tests/canvas-benchmark.sh --initial-square" >&2
     echo "       sh Tests/canvas-benchmark.sh [--move-rotation|--move-selection] [baseline-ref]" >&2
     echo "       sh Tests/canvas-benchmark.sh --metal-canvas" >&2
     echo "       sh Tests/canvas-benchmark.sh --transparent-edge [baseline-ref]" >&2

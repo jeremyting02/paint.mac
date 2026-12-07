@@ -4,11 +4,14 @@ import UniformTypeIdentifiers
 @objc(PaintDocument)
 final class PaintDocument: NSDocument {
     enum LayerCommand: Int, CaseIterable {
-        case add, delete, duplicate, mergeDown, importFromFile, selectAbove, selectBelow, toggleVisibility, moveUp, moveDown, properties
+        case add, delete, duplicate, mergeDown, importFromFile
+        case selectTop, selectAbove, selectBelow, selectBottom, toggleVisibility
+        case moveToTop, moveUp, moveDown, moveToBottom, properties
 
         var title: String {
-            ["Add Layer", "Delete Layer", "Duplicate Layer", "Merge Layer Down", "Import From File…", "Select Layer Above",
-             "Select Layer Below", "Show Layer", "Move Layer Up", "Move Layer Down", "Layer Properties…"][rawValue]
+            ["Add Layer", "Delete Layer", "Duplicate Layer", "Merge Layer Down", "Import From File…",
+             "Select Top Layer", "Select Layer Above", "Select Layer Below", "Select Bottom Layer", "Show Layer",
+             "Move Layer to Top", "Move Layer Up", "Move Layer Down", "Move Layer to Bottom", "Layer Properties…"][rawValue]
         }
     }
 
@@ -491,15 +494,29 @@ final class PaintDocument: NSDocument {
 
     @objc func toggleWorkspaceGrid(_ sender: Any?) { editor?.toggleGrid() }
 
+    @objc func zoomWorkspace(_ sender: NSMenuItem) {
+        guard let canvas = editor?.canvas, let command = WorkspaceZoom.Command(rawValue: sender.tag) else { return }
+        command.perform(on: canvas)
+    }
+
+    @objc func changeWorkspaceUnits(_ sender: NSMenuItem) {
+        guard let units = WorkspaceUnits(rawValue: sender.tag) else { return }
+        editor?.setMeasurementUnits(units)
+    }
+
     @objc func layerCommand(_ sender: NSMenuItem) {
         guard let command = LayerCommand(rawValue: sender.tag), let stack else { return }
         switch command {
         case .add: addLayer()
+        case .selectTop: selectLayer(stack.layers.count - 1)
         case .selectAbove: selectLayer(stack.active + 1)
         case .selectBelow: selectLayer(stack.active - 1)
+        case .selectBottom: selectLayer(0)
         case .toggleVisibility: setLayerVisibility(!stack.activeLayer.isVisible, at: stack.active)
+        case .moveToTop: reorderLayer(at: stack.active, to: stack.layers.count - 1)
         case .moveUp: moveLayer(by: 1)
         case .moveDown: moveLayer(by: -1)
+        case .moveToBottom: reorderLayer(at: stack.active, to: 0)
         case .delete: deleteLayer()
         case .duplicate: duplicateLayer()
         case .mergeDown: mergeLayerDown()
@@ -511,6 +528,25 @@ final class PaintDocument: NSDocument {
     @objc func exportPNG(_ sender: Any?) { showExportPanel(fixedFormat: .png) }
     @objc func exportImage(_ sender: Any?) { showExportPanel() }
 
+    override func printOperation(withSettings printSettings: [NSPrintInfo.AttributeKey: Any]) throws -> NSPrintOperation {
+        editor?.canvas.finishSelection()
+        guard let stack, let image = stack.flattenedLayer()?.image else { throw CocoaError(.fileWriteUnknown) }
+        let resolution = stack.resolution ?? .standard
+        let size = NSSize(width: Double(image.width) * 72 / resolution.horizontal,
+                          height: Double(image.height) * 72 / resolution.vertical)
+        let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+        view.image = NSImage(cgImage: image, size: size)
+        view.imageScaling = .scaleAxesIndependently
+
+        let info = printInfo.copy() as! NSPrintInfo
+        for (key, value) in printSettings { info.dictionary()[key] = value }
+        info.horizontalPagination = .fit
+        info.verticalPagination = .fit
+        let operation = NSPrintOperation(view: view, printInfo: info)
+        operation.jobTitle = displayName
+        return operation
+    }
+
     private func showExportPanel(fixedFormat: RasterFormat? = nil) {
         guard !hasBackgroundJob else { return }
         editor?.canvas.finishSelection()
@@ -519,17 +555,31 @@ final class PaintDocument: NSDocument {
         panel.nameFieldStringValue = fileURL?.deletingPathExtension().lastPathComponent ?? displayName
         panel.directoryURL = fileURL?.deletingLastPathComponent()
         panel.allowsOtherFileTypes = false
-        let options = ExportOptions(panel: panel, formats: fixedFormat.map { [$0] } ?? RasterFormat.writable)
-        panel.beginSheetModal(for: window) { [weak self] response in
+        let options = ExportFormatPicker(panel: panel, formats: fixedFormat.map { [$0] } ?? RasterFormat.writable)
+        panel.beginSheetModal(for: window) { [weak self, weak window] response in
             guard response == .OK, let url = panel.url else { return }
-            self?.export(stack, to: url, as: options.format, quality: options.quality)
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, window.attachedSheet == nil, windowForSheet === window else { return }
+                let configuration = ExportOptionsPanel(snapshot: stack, format: options.format)
+                window.beginSheet(configuration) { [weak self] response in
+                    configuration.stopPreview()
+                    guard response == .OK, let data = configuration.encodedData else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        self?.writeExport(to: url) { data }
+                    }
+                }
+                configuration.updatePreview()
+            }
         }
     }
 
     func export(_ snapshot: LayerStack, to url: URL, as format: RasterFormat, quality: Double) {
+        writeExport(to: url) { try PaintFiles.rasterData(snapshot, as: format, quality: quality) }
+    }
+
+    private func writeExport(to url: URL, makeData: @escaping () throws -> Data) {
         runDocumentJob(title: "Exporting…") {
-            let data = try PaintFiles.rasterData(snapshot, as: format, quality: quality)
-            try data.write(to: url, options: .atomic)
+            try makeData().write(to: url, options: .atomic)
         } commit: { _, _ in }
     }
 
@@ -564,9 +614,14 @@ final class PaintDocument: NSDocument {
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
-        case #selector(applyAdjustment(_:)), #selector(applyEffect(_:)): return canFilterActiveLayer
+        case #selector(applyAdjustment(_:)), #selector(applyEffect(_:)), #selector(applyTextSourceEffect(_:)):
+            return canFilterActiveLayer
+        case #selector(applyImageSourceEffect(_:)):
+            guard canFilterActiveLayer, let effect = ImageSourceEffect(rawValue: item.tag) else { return false }
+            return effect != .applyAlphaMask || (stack?.layers.count ?? 0) > 1
         case #selector(showColorProfile(_:)): return stack != nil && windowForSheet?.attachedSheet == nil
         case #selector(rotateZoomLayer(_:)): return canFilterActiveLayer
+        case #selector(printDocument(_:)): return stack != nil && !hasBackgroundJob && windowForSheet?.attachedSheet == nil
         case #selector(repeatEffect(_:)): return validateRepeatEffect(item as? NSMenuItem)
         case #selector(selectAllPixels(_:)): return editor != nil && image != nil
         case #selector(invertPixelSelection(_:)): return editor?.canvas.copyableOutline != nil
@@ -579,6 +634,14 @@ final class PaintDocument: NSDocument {
         case #selector(toggleWorkspaceGrid(_:)):
             (item as? NSMenuItem)?.state = editor?.showsGrid == true ? .on : .off
             return editor != nil
+        case #selector(zoomWorkspace(_:)):
+            guard image != nil, let canvas = editor?.canvas, let item = item as? NSMenuItem,
+                  let command = WorkspaceZoom.Command(rawValue: item.tag) else { return false }
+            return command.isAvailable(for: canvas)
+        case #selector(changeWorkspaceUnits(_:)):
+            guard let editor, let item = item as? NSMenuItem else { return false }
+            item.state = editor.measurementUnits.rawValue == item.tag ? .on : .off
+            return true
         case #selector(undoStroke(_:)): return undoManager?.canUndo == true || editor?.canvas.hasLiveEditChange == true
         case #selector(redoStroke(_:)): return undoManager?.canRedo == true && editor?.canvas.hasLiveEditChange != true
         case #selector(cropSelection(_:)): return editor?.canvas.cropRect != nil
@@ -618,8 +681,8 @@ final class PaintDocument: NSDocument {
                   let command = LayerCommand(rawValue: menuItem.tag) else { return false }
             switch command {
             case .add: return stack.canDuplicate
-            case .selectAbove, .moveUp: return stack.active < stack.layers.count - 1
-            case .selectBelow, .moveDown: return stack.active > 0
+            case .selectTop, .selectAbove, .moveToTop, .moveUp: return stack.active < stack.layers.count - 1
+            case .selectBottom, .selectBelow, .moveToBottom, .moveDown: return stack.active > 0
             case .toggleVisibility:
                 menuItem.title = stack.activeLayer.isVisible ? "Hide Layer" : "Show Layer"
                 return true
@@ -686,7 +749,7 @@ final class PaintDocument: NSDocument {
             let format = typeName == "PNG Image" ? .png : RasterFormat(rawValue: typeName)
             let raster = try PaintFiles.decodeRaster(data, expected: format)
             let layer = PaintLayer(name: "Background", image: raster.image, isBackground: true)
-            stack = LayerStack(layers: [layer], active: 0, metadata: raster.resolution?.updating([]) ?? [],
+            stack = LayerStack(layers: [layer], active: 0, metadata: raster.resolution?.updating(raster.metadata) ?? raster.metadata,
                                colorProfile: raster.colorProfile)
         } else {
             throw CocoaError(.fileReadUnknown)

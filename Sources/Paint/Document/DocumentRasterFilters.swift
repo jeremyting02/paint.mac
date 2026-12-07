@@ -9,7 +9,16 @@ extension PaintDocument {
 
     @objc func applyAdjustment(_ sender: NSMenuItem) {
         guard RasterFilter.adjustments.indices.contains(sender.tag) else { return }
-        showFilter(RasterFilter.adjustments[sender.tag])
+        let filter = RasterFilter.adjustments[sender.tag]
+        if filter.title == RasterFilter.transparencyAdjustment.title {
+            let secondary = editor?.canvas.secondaryColor.usingColorSpace(.sRGB)?.cgColor
+            let inWorkingSpace = stack.flatMap { stack in
+                secondary?.converted(to: stack.workingColorSpace, intent: .defaultIntent, options: nil)
+            }
+            showFilter(RasterFilter.transparencyAdjustment(fill: inWorkingSpace))
+        } else {
+            showFilter(filter)
+        }
     }
 
     @objc func applyEffect(_ sender: NSMenuItem) {
@@ -23,7 +32,7 @@ extension PaintDocument {
     }
 
     @objc func repeatEffect(_ sender: Any?) {
-        guard canFilterActiveLayer, let last = Self.lastEffect else { return }
+        guard canFilterActiveLayer, let last = Self.lastEffect, checkFilterSelection(last.filter) else { return }
         editor?.canvas.finishSelection()
         guard let stack, stack.activeLayer.isVisible else { return }
         let layer = stack.activeLayer
@@ -51,8 +60,10 @@ extension PaintDocument {
                                   layerIndex: stack.active)
     }
 
-    func showFilter(_ filter: RasterFilter) {
-        guard canFilterActiveLayer, let window = windowForSheet, let input = filterInput() else { return }
+    func showFilter(_ filter: RasterFilter,
+                    settingsForRepeat: (([Double]) -> (filter: RasterFilter, values: [Double]))? = nil) {
+        guard canFilterActiveLayer, let window = windowForSheet, checkFilterSelection(filter),
+              let input = filterInput() else { return }
         if filter.controls.isEmpty && filter.editor == nil {
             applyFilter(filter, input: input, values: [])
             return
@@ -71,6 +82,7 @@ extension PaintDocument {
             guard let self, response == .OK, let layer = panel.result else { return }
             let values = panel.values
             let renderFilter = panel.renderFilter
+            let (repeatFilter, repeatValues) = settingsForRepeat?(values) ?? (filter, values)
             if renderFilter.hasPreviewRenderer {
                 let revision = stackRevision
                 let selection = editor?.canvas.selectionOutline
@@ -81,13 +93,24 @@ extension PaintDocument {
                     return output
                 } commit: { document, output in
                     guard document.canCommitDocumentJob(revision: revision, selection: selection) else { return }
-                    document.commitFilter(filter, input: input, layer: output, values: values)
+                    document.commitFilter(repeatFilter, input: input, layer: output, values: repeatValues)
                 }
             } else {
-                commitFilter(filter, input: input, layer: layer, values: values)
+                commitFilter(repeatFilter, input: input, layer: layer, values: repeatValues)
             }
         }
         panel.updatePreview()
+    }
+
+    private func checkFilterSelection(_ filter: RasterFilter) -> Bool {
+        guard filter.title == SeamCarving.filter.title, editor?.canvas.copyableOutline != nil,
+              let window = windowForSheet else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Deselect before using Seam Carving"
+        alert.informativeText = "Seam Carving works on the entire active layer."
+        alert.addButton(withTitle: "OK")
+        alert.beginSheetModal(for: window, completionHandler: nil)
+        return false
     }
 
     private func applyFilter(_ filter: RasterFilter, input: RasterFilter.Input, values: [Double]) {
@@ -101,7 +124,9 @@ extension PaintDocument {
     func commitFilter(_ filter: RasterFilter, input: RasterFilter.Input, layer: PaintLayer, values: [Double]) {
         guard let stack, stack.active == input.layerIndex, stack.activeLayer.image === input.layer.image,
               stack.activeLayer.pdnPixels == input.layer.pdnPixels else { return }
-        if filter.category != nil { Self.lastEffect = (filter, values) }
+        if filter.category != nil || RasterFilter.effects.contains(where: { $0.title == filter.title && $0.category == nil }) {
+            Self.lastEffect = (filter, values)
+        }
         guard stack.activeLayer.image !== layer.image else { return }
         var updated = stack.activeLayer
         updated.image = layer.image

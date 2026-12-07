@@ -11,9 +11,18 @@ Saving an opened bitmap creates a separate project. **File → Export** writes a
 flat copy of the visible layers. The canvas, export, and Copy Flattened use the
 same floating-point layer compositing, which keeps low-opacity colors from
 being rounded between layers. The export format menu offers the installed macOS
-encoders, including PNG and JPEG. Bitmap support includes TIFF, BMP, GIF, HEIC,
+encoders, including PNG and JPEG. After you choose a destination, Save Options
+shows a preview and the encoded file size. Adjust quality for lossy formats.
+For PNG, choose Auto-detect, 32-bit RGBA, or 24-bit RGB. Auto-detect can use
+an indexed palette for opaque sRGB images when the resulting file is smaller.
+24-bit RGB composites transparency over white. PNG export retains supported
+tEXt and iTXt chunks from an opened PNG, including after a paint.mac PDN save and reopen.
+Bitmap support includes TIFF, BMP, GIF, HEIC,
 AVIF, WebP, JPEG XL, DDS, and TGA where macOS provides a decoder. Multiframe
 GIF and TIFF files open as a single image. The checkerboard marks transparent areas.
+Use **File → Open Recent** to reopen a recent file, **Save All** (Option-Command-S)
+to save edited tabs in sequence, or **Print** (Command-P) for the macOS print
+preview of the visible composite.
 
 Resize, Canvas Size, Repeat Last Effect, and Export show progress while the
 work runs in the background. Editing resumes when the progress sheet closes.
@@ -192,12 +201,14 @@ toggles. Click a thumbnail to switch to its document tab or drag one to reorder
 the thumbnail list. An asterisk marks unsaved changes. Press **Command-W** to
 close the active tab. The row below shows options for the selected tool.
 
-**Fit** shows the whole image, and **100%** shows one image pixel per display
-pixel. Use the zoom buttons or slider, type a percentage in the status bar, or
+**Fit** shows the whole image at up to 100%, and **100%** shows one image pixel
+per display pixel. **View → Zoom to Selection** (Shift-Command-B) fits and centers
+the selected area. Use the zoom buttons or slider, type a percentage in the status bar, or
 hold **Command** and scroll to zoom around the pointer. Hold the middle mouse
 button and drag to pan with any tool active. **View → Rulers** shows pixel
 coordinates at the top and left, and **View → Pixel Grid** shows individual
-pixel edges at 200% zoom and above.
+pixel edges at 200% zoom and above. **View → Inches** or **Centimeters** changes
+the active tab’s rulers, dimensions, and coordinates using its image resolution.
 
 Press **Z** to use the Zoom tool. Click to zoom in, right-click to zoom out, or
 drag a rectangle to zoom to that area. Press **H** to use Pan. Hold **Space** while
@@ -213,8 +224,10 @@ In **Layers**, use **+** to insert a transparent layer above the selected row,
 click a row to edit it, and use its checkbox to
 hide or show it. Drag a row to reorder the stack. The arrows move the selected
 layer and the trash button deletes it. The **Layer** menu offers the same
-commands. Small canvases can have up to 128 layers. The layer limit decreases
-as the canvas grows, keeping the total raw pixel data within 256 MiB. Crop
+commands, including selecting or moving a layer to either end of the stack.
+Small canvases can have up to 128 layers. The layer limit decreases
+as the canvas grows, keeping the total raw pixel data within 256 MiB. A
+4,096 × 4,096 canvas can have up to four layers. Crop
 applies to the whole stack.
 
 **Duplicate Layer** (Shift-Command-D) copies the selected layer above itself.
@@ -285,13 +298,17 @@ the Palettes folder in Finder.
 
 ## Tests and compatibility
 
-Run `swift test` with a Swift toolchain that includes Swift Testing. Run
+Run `swift test --no-parallel` in a graphical macOS session with a Swift
+toolchain that includes Swift Testing. The AppKit tests share an editor window.
+Run
 `sh Tests/pdn-roundtrip.sh` for the independent Paint.NET 5.2 file check.
 Run `sh Tests/canvas-benchmark.sh` for optimized, synthetic brush and undo
 benchmarks. Pass a Git ref to measure it alongside the current checkout,
 for example `sh Tests/canvas-benchmark.sh b5d7445`.
 Use `sh Tests/canvas-benchmark.sh --initial e3439f8` to compare repeated
 first draws of the same 4,096 × 2,048 eight-layer document.
+Use `sh Tests/canvas-benchmark.sh --initial-square` for the four-layer square 4K
+case, including sampled process memory.
 Run `sh Tests/document-jobs-benchmark.sh dc4ea64` to compare main-run-loop
 responsiveness during resize, Repeat Effect, and PNG export on that document.
 Use `sh Tests/canvas-benchmark.sh --move` to measure Move Pixels gesture setup

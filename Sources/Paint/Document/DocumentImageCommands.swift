@@ -293,7 +293,8 @@ private final class ImageSizeOptions: NSObject, NSTextFieldDelegate {
                 widthField.stringValue = ""
                 heightField.stringValue = ""
             }
-        } else if aspect.state == .on, let dimension = Int(edited.stringValue), (1...4096).contains(dimension) {
+        } else if aspect.state == .on, let dimension = Int(edited.stringValue),
+                  (1...LayerStack.maximumDimension).contains(dimension) {
             if edited === widthField {
                 heightField.stringValue = String(max(1, Int((Double(dimension) * Double(originalHeight) / Double(originalWidth)).rounded())))
             } else {
@@ -315,12 +316,10 @@ private final class ImageSizeOptions: NSObject, NSTextFieldDelegate {
     }
 }
 
-final class ExportOptions: NSObject {
+final class ExportFormatPicker: NSObject {
     private weak var panel: NSSavePanel?
     private let formats: [RasterFormat]
     private let formatsMenu = NSPopUpButton()
-    private let qualitySlider = NSSlider(value: 90, minValue: 0, maxValue: 100, target: nil, action: nil)
-    private let qualityLabel = NSTextField(labelWithString: "Quality")
 
     init(panel: NSSavePanel, formats: [RasterFormat]) {
         self.panel = panel
@@ -331,23 +330,14 @@ final class ExportOptions: NSObject {
         guard self.formats.count > 1 else { return }
         formatsMenu.target = self
         formatsMenu.action = #selector(updateFormat)
-        qualitySlider.setAccessibilityLabel("Export quality")
-        let formatRow = NSStackView(views: [NSTextField(labelWithString: "Format"), formatsMenu])
-        let qualityRow = NSStackView(views: [qualityLabel, qualitySlider])
-        qualitySlider.widthAnchor.constraint(equalToConstant: 130).isActive = true
-        let content = NSStackView(views: [formatRow, qualityRow])
-        content.orientation = .vertical
-        content.alignment = .leading
-        content.setFrameSize(content.fittingSize)
-        panel.accessoryView = content
+        let row = NSStackView(views: [NSTextField(labelWithString: "Format"), formatsMenu])
+        row.setFrameSize(row.fittingSize)
+        panel.accessoryView = row
     }
 
     var format: RasterFormat { formats[max(0, formatsMenu.indexOfSelectedItem)] }
-    var quality: Double { qualitySlider.doubleValue / 100 }
 
     @objc private func updateFormat() {
         panel?.allowedContentTypes = [format.contentType]
-        qualitySlider.isEnabled = format.isLossy
-        qualityLabel.textColor = format.isLossy ? .labelColor : .disabledControlTextColor
     }
 }

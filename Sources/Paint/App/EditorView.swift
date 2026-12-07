@@ -20,6 +20,8 @@ final class EditorView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCo
     private let gridButton = EditorView.icon("grid", label: "Pixel Grid")
     private var horizontalRuler: WorkspaceRuler?
     private var verticalRuler: WorkspaceRuler?
+    private(set) var measurementUnits = WorkspaceUnits.pixels
+    private var pointerPosition: CGPoint?
     var showsRulers: Bool { scrollView.rulersVisible }
     var showsGrid: Bool { canvas.showsPixelGrid }
     private let brush = EditorView.icon("paintbrush.pointed", label: "Paintbrush")
@@ -342,11 +344,32 @@ final class EditorView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCo
         verticalRuler = vertical
         canvas.pointerDidMove = { [weak self] point in
             guard let self else { return }
-            let label = point.map { "\(Int($0.x)), \(Int($0.y))" } ?? ""
-            if coordinates.stringValue != label { coordinates.stringValue = label }
+            pointerPosition = point
+            updatePointerLabel()
             horizontalRuler?.pointer = point?.x
             verticalRuler?.pointer = point?.y
         }
+    }
+
+    func setMeasurementUnits(_ units: WorkspaceUnits) {
+        measurementUnits = units
+        horizontalRuler?.units = units
+        verticalRuler?.units = units
+        updateStatus()
+    }
+
+    private var measurementResolution: ImageResolution { document?.stack?.resolution ?? .standard }
+
+    private func measurementLabel(x: CGFloat, y: CGFloat, separator: String) -> String {
+        let resolution = measurementResolution
+        let horizontal = measurementUnits.formatPixels(x, dpi: resolution.horizontal)
+        let vertical = measurementUnits.formatPixels(y, dpi: resolution.vertical)
+        return horizontal + separator + vertical
+    }
+
+    private func updatePointerLabel() {
+        let label = pointerPosition.map { measurementLabel(x: $0.x, y: $0.y, separator: ", ") } ?? ""
+        if coordinates.stringValue != label { coordinates.stringValue = label }
     }
 
     func toggleRulers() {
@@ -390,13 +413,21 @@ final class EditorView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCo
         enclosingOptionsArea?.refreshSize()
         updateUndoButtons(document?.undoManager)
         let image = document?.image
-        dimensions.stringValue = image.map { "\($0.width) × \($0.height) px" } ?? ""
+        dimensions.stringValue = image.map {
+            measurementLabel(x: CGFloat($0.width), y: CGFloat($0.height), separator: " × ")
+                + " " + measurementUnits.abbreviation
+        } ?? ""
+        horizontalRuler?.dpi = measurementResolution.horizontal
+        verticalRuler?.dpi = measurementResolution.vertical
         horizontalRuler?.pixelCount = image?.width ?? 0
         verticalRuler?.pixelCount = image?.height ?? 0
+        updatePointerLabel()
         if let angle = canvas.rotationDegrees, abs(angle) >= 0.05 {
             status.stringValue = "\(Double(angle).formatted(.number.precision(.fractionLength(0...1))))°"
         } else if let rect = canvas.imageSelection {
-            status.stringValue = "\(Int(rect.width)) × \(Int(rect.height)) at \(Int(rect.minX)), \(Int(rect.minY))"
+            let size = measurementLabel(x: rect.width, y: rect.height, separator: " × ")
+            let location = measurementLabel(x: rect.minX, y: rect.minY, separator: ", ")
+            status.stringValue = "\(size) at \(location)"
         } else {
             status.stringValue = ""
         }
@@ -514,7 +545,7 @@ final class EditorView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSCo
         let segment = canvas.zoomPercent.map { $0 == 100 ? 1 : -1 } ?? 0
         if zoom.selectedSegment != segment { zoom.selectedSegment = segment }
         let scale = Double(canvas.displayedZoomPercent) / 100
-        let label = scale.formatted(.percent.precision(.fractionLength(0...1)))
+        let label = scale.formatted(.percent.precision(.fractionLength(0...2)))
         if zoomLevel.currentEditor() == nil, zoomLevel.stringValue != label {
             zoomLevel.stringValue = label
         }
@@ -793,6 +824,34 @@ private final class WorkspaceOptionsArea: NSView {
 }
 
 enum WorkspaceZoom {
+    enum Command: Int, CaseIterable {
+        case zoomIn, zoomOut, fit, selection, actualSize
+
+        var title: String { ["Zoom In", "Zoom Out", "Zoom to Window", "Zoom to Selection", "Actual Size"][rawValue] }
+        var key: String { ["=", "-", "b", "b", "0"][rawValue] }
+
+        func isAvailable(for canvas: CanvasView) -> Bool {
+            switch self {
+            case .zoomIn: return WorkspaceZoom.next(from: canvas.displayedZoomPercent, by: 1) != nil
+            case .zoomOut: return WorkspaceZoom.next(from: canvas.displayedZoomPercent, by: -1) != nil
+            case .selection: return canvas.canZoomToSelection
+            case .fit, .actualSize: return true
+            }
+        }
+
+        func perform(on canvas: CanvasView) {
+            switch self {
+            case .zoomIn, .zoomOut:
+                if let next = WorkspaceZoom.next(from: canvas.displayedZoomPercent, by: self == .zoomIn ? 1 : -1) {
+                    canvas.setZoom(next)
+                }
+            case .fit: canvas.setZoom(nil)
+            case .selection: canvas.zoomToSelection()
+            case .actualSize: canvas.setZoom(100)
+            }
+        }
+    }
+
     static func next(from percent: CGFloat, by direction: Int) -> CGFloat? {
         if direction > 0 { return CanvasView.zoomSteps.first { $0 > percent + 0.0001 } }
         return CanvasView.zoomSteps.last { $0 < percent - 0.0001 }

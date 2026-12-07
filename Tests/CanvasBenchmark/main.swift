@@ -51,10 +51,14 @@ func makeDocument(width: Int, height: Int, layerCount: Int, patterned: Bool = fa
     return document
 }
 
-if CommandLine.arguments.contains("--initial") {
-    let document = makeDocument(width: 4096, height: 2048, layerCount: 8)
+if CommandLine.arguments.contains("--initial") || CommandLine.arguments.contains("--initial-square") {
+    let square = CommandLine.arguments.contains("--initial-square")
+    let height = square ? 4096 : 2048
+    let layerCount = square ? 4 : 8
+    let document = makeDocument(width: 4096, height: height, layerCount: layerCount)
     let zooms: [CGFloat?] = [100, nil]
     var samples = [[Double](), [Double]()]
+    var maxFootprint = 0.0
     for trial in 0..<11 {
         for index in zooms.indices {
             autoreleasepool {
@@ -68,14 +72,16 @@ if CommandLine.arguments.contains("--initial") {
                 NSGraphicsContext.current = NSGraphicsContext(cgContext: output, flipped: false)
                 defer { NSGraphicsContext.current = nil }
                 let duration = time { canvas.draw(viewport) }
+                maxFootprint = max(maxFootprint, physicalFootprint() ?? 0)
                 if trial > 0 { samples[index].append(duration) }
             }
         }
     }
     for index in zooms.indices {
         let zoom = zooms[index] == nil ? "fit" : "100%"
-        stats("4096x2048 / 8 layers / \(zoom) / initial draw", samples[index])
+        stats("4096x\(height) / \(layerCount) layers / \(zoom) / initial draw", samples[index])
     }
+    print(String(format: "Highest sampled process footprint: %.1f MiB", maxFootprint))
     exit(0)
 }
 

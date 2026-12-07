@@ -57,7 +57,7 @@ import Testing
         #expect(smaller.layers.map(\.pdnPixels) == stack.layers.map(\.pdnPixels))
         let centered = try stack.resizedCanvas(width: 4, height: 4, anchor: .center)
         #expect(try markers(centered.layers[0]) == [0, 0, 0, 0, 0, 1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 0])
-        #expect(throws: (any Error).self) { try stack.resizedCanvas(width: 4096, height: 4096, anchor: .center) }
+        #expect(throws: (any Error).self) { try stack.resizedCanvas(width: 4097, height: 4096, anchor: .center) }
     }
 
     @Test func testNearestResizePreservesStraightAlphaBytesAndDimensionsAcrossLayers() throws {

@@ -26,6 +26,16 @@ struct WorkspaceTests {
         #expect(vertical.pixels(in: 5.25...5.75, every: 1) == nil)
     }
 
+    @Test func rulerUnitsUseTheResolutionOfTheirOwnAxes() {
+        let inch = WorkspaceUnits.inches
+        let centimeter = WorkspaceUnits.centimeters
+        #expect(inch.pixelsPerUnit(dpi: 300) == 300)
+        #expect(inch.pixelsPerUnit(dpi: 150) == 150)
+        #expect(abs(centimeter.pixelsPerUnit(dpi: 254) - 100) < 0.0001)
+        #expect(inch.format(0.125, locale: Locale(identifier: "en_NZ")) == "0.125")
+        #expect(centimeter.format(1.25, locale: Locale(identifier: "fr_FR")) == "1,25")
+    }
+
     @Test func rgbHexEditsPreserveOpacityAndRejectInvalidInput() {
         var color = WorkspaceColor(WorkspaceColor.fromARGB(0x8000A0FF))
         let accepted = color.setHex(" #ea2233 ")
@@ -336,6 +346,31 @@ struct WorkspaceTests {
         #expect(LayersView.dropDestination(from: 0, above: 5, count: 4) == nil)
     }
 
+    @Test func selectAndMoveLayerToStackEnds() throws {
+        let document = try #require(PaintDocument.newImage(width: 8, height: 6, resolution: .standard))
+        document.addLayer()
+        document.addLayer()
+        let original = try #require(document.stack).layers.map(\.name)
+        func perform(_ command: PaintDocument.LayerCommand) {
+            let item = NSMenuItem(title: command.title, action: #selector(PaintDocument.layerCommand(_:)),
+                                  keyEquivalent: "")
+            item.tag = command.rawValue
+            #expect(document.validateUserInterfaceItem(item))
+            document.layerCommand(item)
+        }
+        perform(.selectBottom)
+        #expect(document.stack?.active == 0)
+        perform(.moveToTop)
+        #expect(document.stack?.active == 2)
+        #expect(document.stack?.layers.map(\.name) == [original[1], original[2], original[0]])
+        perform(.moveToBottom)
+        #expect(document.stack?.active == 0)
+        #expect(document.stack?.layers.map(\.name) == original)
+        perform(.selectTop)
+        #expect(document.stack?.active == 2)
+        #expect(document.historyEntries.suffix(2) == ["Move Layer", "Move Layer"])
+    }
+
     @Test func documentTabsShareOneWindowAndKeepTheirEditors() throws {
         _ = NSApplication.shared
         let workspace = WorkspaceDocuments.shared
@@ -371,8 +406,59 @@ struct WorkspaceTests {
         #expect(workspace.entries.map(\.id) == [secondID])
         #expect(second.windowForSheet === window)
         #expect(window.contentView === secondEditor)
-        second.close()
+        window.performClose(nil)
         #expect(workspace.entries.isEmpty)
+        #expect(!window.isVisible)
+    }
+
+    @Test func saveAllWritesEditedProjectTabsAndRestoresTheActiveTab() async throws {
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let type = "Paint.NET Project"
+        let seed = try #require(PaintDocument.newImage(width: 8, height: 6, resolution: .standard))
+        let data = try seed.data(ofType: type)
+        let urls = ["First.pdn", "Second.pdn"].map { folder.appendingPathComponent($0) }
+        for url in urls { try data.write(to: url) }
+        let first = try PaintDocument(contentsOf: urls[0], ofType: type)
+        let second = try PaintDocument(contentsOf: urls[1], ofType: type)
+        defer {
+            first.close()
+            second.close()
+        }
+        first.showWindows()
+        second.showWindows()
+        let workspace = WorkspaceDocuments.shared
+        #expect(!workspace.canSaveAll)
+        first.addLayer()
+        second.addLayer()
+        second.addLayer()
+        #expect(workspace.canSaveAll)
+        workspace.saveAll(nil)
+        for _ in 0..<100 {
+            if !first.isDocumentEdited && !second.isDocumentEdited && second.windowForSheet != nil { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(!first.isDocumentEdited)
+        #expect(!second.isDocumentEdited)
+        #expect(second.windowForSheet != nil)
+        #expect(try PDNFile.read(Data(contentsOf: urls[0])).layers.count == 2)
+        #expect(try PDNFile.read(Data(contentsOf: urls[1])).layers.count == 3)
+    }
+
+    @Test func printUsesTheCompositeAndPhysicalDimensions() throws {
+        _ = NSApplication.shared
+        let resolution = try #require(ImageResolution(horizontal: 144, vertical: 72))
+        let document = try #require(PaintDocument.newImage(width: 144, height: 144, resolution: resolution))
+        document.addLayer()
+        let operation = try document.printOperation(withSettings: [:])
+        #expect(operation.view?.frame.size == NSSize(width: 72, height: 144))
+        #expect(operation.printInfo.horizontalPagination == .fit)
+        #expect(operation.printInfo.verticalPagination == .fit)
+        let preview = try #require(operation.view as? NSImageView)
+        #expect(preview.image != nil)
+        #expect(document.stack?.layers.count == 2)
     }
 
     @Test func editorTogglesRulersAndGridIndependently() {

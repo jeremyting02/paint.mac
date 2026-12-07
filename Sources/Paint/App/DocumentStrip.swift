@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor
-final class WorkspaceDocuments: NSObject {
+final class WorkspaceDocuments: NSObject, NSMenuItemValidation {
     static let shared = WorkspaceDocuments()
 
     @MainActor final class Entry {
@@ -27,6 +27,10 @@ final class WorkspaceDocuments: NSObject {
     private var controller: NSWindowController?
     private var pendingActivation: UUID?
     private var isConfirmingClose = false
+    private var saveAllQueue: [UUID] = []
+    private var documentBeforeSaveAll: UUID?
+    private var isSavingAll = false
+    private var waitingForSaveSheet = false
 
     override init() {
         super.init()
@@ -55,7 +59,7 @@ final class WorkspaceDocuments: NSObject {
 
     func activate(_ id: UUID) {
         guard let document = entries.first(where: { $0.id == id })?.document else { return }
-        if controller?.window?.attachedSheet != nil || isConfirmingClose {
+        if controller?.window?.attachedSheet != nil || isConfirmingClose || isSavingAll {
             pendingActivation = id
             return
         }
@@ -97,11 +101,63 @@ final class WorkspaceDocuments: NSObject {
     }
 
     fileprivate func closeActiveTab() {
-        guard !isConfirmingClose, let controller, controller.window?.attachedSheet == nil,
+        guard !isConfirmingClose, !isSavingAll, let controller, controller.window?.attachedSheet == nil,
               let document = controller.document as? PaintDocument else { return }
         isConfirmingClose = true
         document.canClose(withDelegate: self, shouldClose: #selector(tabCanClose(_:shouldClose:contextInfo:)),
                           contextInfo: nil)
+    }
+
+    var canSaveAll: Bool {
+        !isSavingAll && !isConfirmingClose && controller?.window?.attachedSheet == nil
+            && !entries.contains { $0.document?.hasBackgroundJob == true }
+            && entries.contains { $0.document?.isDocumentEdited == true }
+    }
+
+    @objc func saveAll(_ sender: Any?) {
+        guard canSaveAll else { return }
+        documentBeforeSaveAll = entries.first { $0.document === controller?.document as? PaintDocument }?.id
+        saveAllQueue = entries.filter { $0.document?.isDocumentEdited == true }.map(\.id)
+        isSavingAll = true
+        saveNextDocument()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { canSaveAll }
+
+    private func saveNextDocument() {
+        guard controller?.window?.attachedSheet == nil else {
+            waitingForSaveSheet = true
+            return
+        }
+        waitingForSaveSheet = false
+        while !saveAllQueue.isEmpty {
+            let id = saveAllQueue.removeFirst()
+            guard let document = entries.first(where: { $0.id == id })?.document,
+                  document.isDocumentEdited else { continue }
+            guard display(document) != nil else { break }
+            document.save(withDelegate: self, didSave: #selector(documentDidSave(_:didSave:contextInfo:)),
+                          contextInfo: nil)
+            return
+        }
+        finishSaveAll()
+    }
+
+    @objc private func documentDidSave(_ document: NSDocument, didSave: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        // AppKit can call back before it has finished dismissing a Save As sheet.
+        DispatchQueue.main.async { [weak self] in
+            if didSave { self?.saveNextDocument() }
+            else { self?.finishSaveAll() }
+        }
+    }
+
+    private func finishSaveAll() {
+        let destination = pendingActivation ?? documentBeforeSaveAll
+        saveAllQueue.removeAll()
+        documentBeforeSaveAll = nil
+        pendingActivation = nil
+        isSavingAll = false
+        waitingForSaveSheet = false
+        if let destination { activate(destination) }
     }
 
     @objc private func tabCanClose(_ document: NSDocument, shouldClose: Bool, contextInfo: UnsafeMutableRawPointer?) {
@@ -195,10 +251,11 @@ final class WorkspaceDocuments: NSObject {
 
     @objc private func sheetEnded(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === controller?.window,
-              pendingActivation != nil else { return }
+              pendingActivation != nil || waitingForSaveSheet else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, let pendingActivation else { return }
-            activate(pendingActivation)
+            guard let self else { return }
+            if waitingForSaveSheet { saveNextDocument() }
+            else if !isSavingAll, let pendingActivation { activate(pendingActivation) }
         }
     }
 
