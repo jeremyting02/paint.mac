@@ -143,7 +143,7 @@ Mask through second-layer selection and preview.
 | Level Horizon / Plumb Bob | Derives horizontal or vertical correction and zoom from two point coordinates. | Endpoints are entered in the effect sheet. On-canvas point placement and the guide overlay are pending. Compare transform sampling. |
 | Meme Maker | Renders two captions with font, separate size controls, insets and colored outlines. | Compare wrapping, alignment and text metrics. Core Text rendering can differ with the same font. |
 | Remove Dust | Replaces isolated bright or dark samples with a neighborhood median. | This approximates the published dust-removal workflow. Reference spot detection and clone-style replacement are pending. |
-| Seam Carving | Removes minimum-energy seams, protects partially transparent pixels, and leaves the removed area transparent at the right or bottom. | Compare seam energy, tie-breaking, and how Repeat and crop behave on previously carved images. |
+| Seam Carving | Removes minimum-energy seams, protects partially transparent pixels, and leaves the removed area transparent at the right or bottom. Prompts you to deselect if a selection is active. | Compare seam energy, tie-breaking, and how Repeat and crop behave on previously carved images. |
 | Vignette Plus | Renders a colored radial vignette, including on a transparent layer. | Compare shape, edge mapping, and defaults. |
 | Calendar Creator | Renders a localized monthly calendar with week-start and color controls. | Holiday and birthday highlighting and the reference's layout options are pending. |
 | Chart / Graph | Accepts comma-separated values for bar, line and pie charts. | The spreadsheet-style data editor, richer labels and reference chart styling are pending. |

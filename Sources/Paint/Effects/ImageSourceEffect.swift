@@ -27,6 +27,14 @@ enum ImageSourceEffect: Int, CaseIterable {
 
     func filter(sources: [Source]) -> RasterFilter? {
         guard !sources.isEmpty else { return nil }
+        return makeFilter(sources: sources)
+    }
+
+    static func repeatMask(_ source: Source, values: [Double]) -> (filter: RasterFilter, values: [Double]) {
+        (applyAlphaMask.makeFilter(sources: [source]), [0] + values.dropFirst())
+    }
+
+    private func makeFilter(sources: [Source]) -> RasterFilter {
         let tiled = self == .fillFile || self == .fillClipboard
         let chooseLayer = self == .applyAlphaMask
         var controls: [RasterFilter.Control] = []

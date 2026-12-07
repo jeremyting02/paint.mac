@@ -71,6 +71,22 @@ struct BoltBaitEffectTests {
         #expect(input.render(dither, values: [2])?.pdnPixels == output)
     }
 
+    @Test func repeatAlphaMaskUsesOnlyTheChosenLayerAndKeepsTheSettings() throws {
+        let first = try layer([0, 0, 0, 255], width: 1)
+        let chosen = try layer([255, 255, 255, 55], width: 1)
+        let sources: [ImageSourceEffect.Source] = [
+            .init(image: first.image, name: "First"), .init(image: chosen.image, name: "Chosen")
+        ]
+        let input = try #require(RasterFilter.Input(layer: first, selection: nil))
+        let original = try #require(ImageSourceEffect.applyAlphaMask.filter(sources: sources))
+        let values: [Double] = [1, 1, 1, 1]
+        let repeated = ImageSourceEffect.repeatMask(sources[1], values: values)
+        #expect(repeated.filter.controls.first?.choices == ["Chosen"])
+        let output = try #require(input.render(repeated.filter, values: repeated.values)?.pdnPixels)
+        #expect(output == Data([0, 0, 0, 200]))
+        #expect(output == input.render(original, values: values)?.pdnPixels)
+    }
+
     @Test func objectAndSelectionEffectsRenderFromTheirOwnMasks() throws {
         let size = 17
         let source = try layer((0..<(size * size)).flatMap { index -> [UInt8] in
@@ -138,6 +154,9 @@ struct BoltBaitEffectTests {
             0, 0, 0, 128, 5, 5, 5, 255, 0, 0, 0, 0
         ]))
         #expect(input.render(SeamCarving.filter, values: [1, 1])?.pdnPixels == source.pdnPixels)
+        let selectAll = try #require(SelectionOutline(rect: CGRect(x: 0, y: 0, width: 3, height: 2)))
+        let selected = try #require(RasterFilter.Input(layer: source, selection: selectAll))
+        #expect(selected.render(SeamCarving.filter, values: [0, 1]) == nil)
     }
 
     @Test func proceduralRenderersDrawAndRespondToTheirControls() throws {

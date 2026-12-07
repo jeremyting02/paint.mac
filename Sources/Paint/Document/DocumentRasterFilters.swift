@@ -32,7 +32,7 @@ extension PaintDocument {
     }
 
     @objc func repeatEffect(_ sender: Any?) {
-        guard canFilterActiveLayer, let last = Self.lastEffect else { return }
+        guard canFilterActiveLayer, let last = Self.lastEffect, checkFilterSelection(last.filter) else { return }
         editor?.canvas.finishSelection()
         guard let stack, stack.activeLayer.isVisible else { return }
         let layer = stack.activeLayer
@@ -60,8 +60,10 @@ extension PaintDocument {
                                   layerIndex: stack.active)
     }
 
-    func showFilter(_ filter: RasterFilter) {
-        guard canFilterActiveLayer, let window = windowForSheet, let input = filterInput() else { return }
+    func showFilter(_ filter: RasterFilter,
+                    settingsForRepeat: (([Double]) -> (filter: RasterFilter, values: [Double]))? = nil) {
+        guard canFilterActiveLayer, let window = windowForSheet, checkFilterSelection(filter),
+              let input = filterInput() else { return }
         if filter.controls.isEmpty && filter.editor == nil {
             applyFilter(filter, input: input, values: [])
             return
@@ -80,6 +82,7 @@ extension PaintDocument {
             guard let self, response == .OK, let layer = panel.result else { return }
             let values = panel.values
             let renderFilter = panel.renderFilter
+            let (repeatFilter, repeatValues) = settingsForRepeat?(values) ?? (filter, values)
             if renderFilter.hasPreviewRenderer {
                 let revision = stackRevision
                 let selection = editor?.canvas.selectionOutline
@@ -90,13 +93,24 @@ extension PaintDocument {
                     return output
                 } commit: { document, output in
                     guard document.canCommitDocumentJob(revision: revision, selection: selection) else { return }
-                    document.commitFilter(filter, input: input, layer: output, values: values)
+                    document.commitFilter(repeatFilter, input: input, layer: output, values: repeatValues)
                 }
             } else {
-                commitFilter(filter, input: input, layer: layer, values: values)
+                commitFilter(repeatFilter, input: input, layer: layer, values: repeatValues)
             }
         }
         panel.updatePreview()
+    }
+
+    private func checkFilterSelection(_ filter: RasterFilter) -> Bool {
+        guard filter.title == SeamCarving.filter.title, editor?.canvas.copyableOutline != nil,
+              let window = windowForSheet else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Deselect before using Seam Carving"
+        alert.informativeText = "Seam Carving works on the entire active layer."
+        alert.addButton(withTitle: "OK")
+        alert.beginSheetModal(for: window, completionHandler: nil)
+        return false
     }
 
     private func applyFilter(_ filter: RasterFilter, input: RasterFilter.Input, values: [Double]) {

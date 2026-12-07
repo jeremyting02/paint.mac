@@ -85,6 +85,30 @@ struct CanvasNavigationTests {
         #expect(editor.canvas.displayedZoomPercent == 100)
     }
 
+    @Test func zoomToSelectionFollowsFloatingPasteAndItsMove() throws {
+        let (document, canvas, scroll) = try editor()
+        defer { document.close() }
+        let image = try #require(document.image)
+        let pasted = try #require(BGRA8.image(from: Data(repeating: 255, count: 32 * 24 * 4), width: 32, height: 24))
+        canvas.pastePixels(pasted, fromTopLeft: true)
+        #expect(canvas.selectionOutline == nil)
+        #expect(canvas.canZoomToSelection)
+
+        var move = try #require(canvas.move)
+        for rect in [move.geometry.rect, move.geometry.rect.offsetBy(dx: 90, dy: -70)] {
+            move.geometry.rect = rect
+            canvas.restoreMove(move)
+            canvas.zoomToSelection()
+            let displayed = canvas.canvasImageRect
+            let viewport = scroll.contentView.bounds
+            let scale = displayed.width / CGFloat(image.width)
+            #expect(abs(viewport.midX - displayed.minX - rect.midX * scale) < 1)
+            #expect(abs(viewport.midY - displayed.minY - rect.midY * scale) < 1)
+            #expect(canvas.move?.geometry.rect == rect)
+        }
+        #expect(document.historyEntries == ["New Image", "Paste"])
+    }
+
     @Test func editableDraftsUseTheCursorForTheirNextDrag() throws {
         let (document, canvas, _) = try editor()
         defer { document.close() }

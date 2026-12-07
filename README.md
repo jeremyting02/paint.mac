@@ -4,6 +4,8 @@ paint.mac is an independent, faithful recreation of the Paint.NET editing experi
 
 Use **File → Export** to preview the encoded image and its file size. PNG export offers Auto-detect, 32-bit RGBA, and 24-bit RGB.
 
+**View → Zoom to Selection** follows the visible selection while you move it or position a paste. **Effects → Photo → Seam Carving** works on the entire active layer and prompts you to deselect first when needed.
+
 ![paint.mac editing a layered illustration](docs/screenshot.png)
 
 Requires macOS 13 or later, Swift, and the macOS SDK.

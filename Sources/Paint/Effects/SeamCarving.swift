@@ -4,7 +4,7 @@ enum SeamCarving {
     static let filter = RasterFilter("Seam Carving", category: "Photo", [
         .init("Reduce", choices: ["Width", "Height"]), .init("Seams", 1...200, 1)
     ], renderSelected: { source, width, height, mask, values, cancelled in
-        guard mask == nil else { return source }
+        guard mask == nil else { return nil }
         return carve(source, width: width, height: height, horizontalSeam: values[0] == 1,
                      count: Int(values[1]), cancelled: cancelled)
     })

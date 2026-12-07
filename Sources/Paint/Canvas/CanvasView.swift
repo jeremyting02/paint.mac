@@ -433,15 +433,16 @@ final class CanvasView: NSView, NSTextViewDelegate {
     }
 
     func zoomToSelection() {
-        guard let image = document?.image else { return }
-        let bounds = selection.intersection(canvasBounds(for: image))
-        guard !bounds.isEmpty else { return }
+        guard let image = document?.image, let bounds = zoomSelectionBounds else { return }
         zoomToImageRegion(bounds, imageSize: CGSize(width: image.width, height: image.height))
     }
 
-    var canZoomToSelection: Bool {
-        guard let image = document?.image else { return false }
-        return !selection.intersection(canvasBounds(for: image)).isEmpty
+    var canZoomToSelection: Bool { zoomSelectionBounds != nil }
+
+    private var zoomSelectionBounds: CGRect? {
+        guard let image = document?.image, let outline = copyableOutline else { return nil }
+        let bounds = outline.bounds.integral.intersection(canvasBounds(for: image))
+        return bounds.isEmpty ? nil : bounds
     }
 
     func updateViewport(anchor: CGPoint? = nil, recenter: Bool = false) {

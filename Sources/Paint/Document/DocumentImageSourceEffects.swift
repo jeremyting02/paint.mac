@@ -8,7 +8,9 @@ extension PaintDocument {
             let layers = stack.layers.enumerated().reversed().compactMap { index, layer in
                 index == stack.active ? nil : ImageSourceEffect.Source(image: layer.image, name: layer.name)
             }
-            if let filter = effect.filter(sources: layers) { showFilter(filter) }
+            if let filter = effect.filter(sources: layers) {
+                showFilter(filter) { values in ImageSourceEffect.repeatMask(layers[Int(values[0])], values: values) }
+            }
         case .fillClipboard, .pasteAlpha:
             guard let image = Self.image(on: .general) else { NSSound.beep(); return }
             if let filter = effect.filter(sources: [.init(image: image, name: "Clipboard")]) { showFilter(filter) }
