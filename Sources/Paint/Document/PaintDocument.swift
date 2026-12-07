@@ -614,7 +614,11 @@ final class PaintDocument: NSDocument {
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
-        case #selector(applyAdjustment(_:)), #selector(applyEffect(_:)): return canFilterActiveLayer
+        case #selector(applyAdjustment(_:)), #selector(applyEffect(_:)), #selector(applyTextSourceEffect(_:)):
+            return canFilterActiveLayer
+        case #selector(applyImageSourceEffect(_:)):
+            guard canFilterActiveLayer, let effect = ImageSourceEffect(rawValue: item.tag) else { return false }
+            return effect != .applyAlphaMask || (stack?.layers.count ?? 0) > 1
         case #selector(showColorProfile(_:)): return stack != nil && windowForSheet?.attachedSheet == nil
         case #selector(rotateZoomLayer(_:)): return canFilterActiveLayer
         case #selector(printDocument(_:)): return stack != nil && !hasBackgroundJob && windowForSheet?.attachedSheet == nil

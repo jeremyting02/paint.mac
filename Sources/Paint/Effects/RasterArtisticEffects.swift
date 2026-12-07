@@ -90,7 +90,7 @@ extension RasterFilter {
         (19 * Int(pixels[offset]) + 183 * Int(pixels[offset + 1]) + 54 * Int(pixels[offset + 2]) + 128) / 256
     }
 
-    private static func oilPaint(_ source: Data, width: Int, height: Int, radius: Int, buckets: Int,
+    static func oilPaint(_ source: Data, width: Int, height: Int, radius: Int, buckets: Int,
                                  isCancelled: () -> Bool) -> Data? {
         var output = source
         var histogram = Array(repeating: SIMD4<Int>(repeating: 0), count: buckets)

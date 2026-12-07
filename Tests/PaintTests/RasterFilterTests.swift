@@ -37,11 +37,11 @@ struct RasterFilterTests {
     }
 
     @Test func testEveryBuiltInFilterRendersAtDefaultsAndKeepsExtent() throws {
-        #expect(Set(RasterFilter.adjustments.map(\.title)).count == 13)
+        #expect(Set(RasterFilter.adjustments.map(\.title)).count == 18)
         let byCategory = Dictionary(grouping: RasterFilter.effects) { $0.category ?? "" }
         #expect(byCategory.mapValues { Set($0.map(\.title)).count } == [
-            "Artistic": 7, "Blurs": 10, "Color": 2, "Distort": 11, "Noise": 2,
-            "Object": 1, "Photo": 6, "Render": 4, "Stylize": 5
+            "Artistic": 10, "Blurs": 11, "Color": 3, "Distort": 11, "Noise": 2,
+            "Object": 8, "": 2, "Photo": 13, "Render": 9, "Selection": 5, "Stylize": 7
         ])
         var bytes: [UInt8] = []
         for pixel in 0..<64 {

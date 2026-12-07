@@ -100,3 +100,61 @@ With four layers, the offscreen first-draw benchmark on the development Mac meas
 11.8 ms at 100% and 40.4 ms at Fit, with a highest sampled process footprint
 of 412.4 MiB. This covers first draw at the current layer budget. Larger stacks,
 long edit histories, and memory pressure still need measurement.
+
+## BoltBait Plugin Pack
+
+The [author's catalog](https://www.boltbait.com/pdn/) enumerates 46 commands.
+paint.mac has a native implementation for each entry. The baseline archive for
+comparison is [BoltBaitPack612DLLs.zip](https://www.boltbait.com/pdn/BoltBaitPack612DLLs.zip),
+SHA-256 `ef48feaef0c576e5b74d548382a9381b7d6b470eb3104825166d1eec4f8518a7`.
+It was staged in an isolated Wine copy of Paint.NET 5.2 build `5.200.9793.3533`.
+The reference capture helper opened the synthetic input and timed out waiting
+for the built-in Invert Colors operation to mark the document edited. Pixel
+parity and exact control defaults remain unmeasured for the 46 commands.
+
+The Swift tests exercise all 46 commands on repository-created synthetic
+pixels. They check default rendering, changed settings, selection clipping,
+alpha and RGB handling, tiling, text layout, deterministic patterns, and seam
+protection. The app checks exercised Grid / Checkerboard through Apply and Undo,
+Text Fun Factory through multiline entry, preview, and Cancel, and Apply Alpha
+Mask through second-layer selection and preview.
+
+| Commands | Implemented behavior | Remaining differences and checks |
+| --- | --- | --- |
+| Transparency | Raises or lowers per-pixel opacity. Including fully transparent pixels fills them with the secondary color when their opacity is raised. | Compare the positive and negative curves, alpha rounding, and defaults. |
+| Switch Alpha to Gray | Makes an opaque grayscale mask with optional inversion. | The transformation follows the [author's description](https://boltbait.com/pdn/CodeLab/help/tutorial/image/alpha/). Compare bytes in sRGB and profiled documents. |
+| Switch Gray to Alpha | Converts luminance to opacity using black or white output, multiplied by existing alpha. | Compare channel weights, inversion choices, and treatment of partially transparent input. |
+| Apply Alpha Mask, Paste Alpha | Selects a second layer or reads the clipboard. Uses grayscale or alpha with invert, replace, multiply, minimum, and maximum. Clipboard supports zoom and offset. | Compare mask alignment, grayscale weights, defaults, choices, and areas beyond the clipboard image. Repeat uses the captured source image. |
+| From Clipboard, From File | Tiles the image with zoom and offset using nearest-neighbor sampling. The file command opens the macOS file picker. | Additional sampling and tiling choices and exact placement from the reference are pending. Compare how transparent tiles interact with the destination. |
+| Flip Horizontal, Flip Vertical | Mirrors about the selection bounds. With no selection, mirrors the active layer. | Confirm behavior for irregular and disconnected selections, particularly where a reflected sample lies outside the selection. |
+| Outline Object, Drop Shadow Plus | Draws behind the active-layer pixels using an alpha-derived mask, color and opacity. Includes outline softness and shadow spread, blur and offset. | Outline uses a square maximum filter and shadow uses a box blur. Reference kernel, radius mapping and corner geometry are pending. |
+| Feather Object, Object Inner Shadow, Bevel Object | Uses object alpha to soften opacity, shade inward or create directional lighting. Bevel has hard and soft edge choices. | Native approximations. Compare alpha thresholds, soft falloff, edge shape and direction. |
+| Outline Selection | Uses selection geometry and can draw beyond the selection. | Compare inward/outward options, joins, antialiasing and exact contour coverage. |
+| Feather Selection, Blur Selection Edge | Attenuates edge opacity or mixes neighboring image colors into the boundary. | Compare partially covered pixels, blur kernel, and extent with curved and disconnected selections. |
+| Selection Inner Shadow, Bevel Selection | Derives inward shading and directional bevel from selection geometry. | Compare cutout and empty-layer behavior, hard/soft edges and strength. |
+| Black and White Plus | Six grayscale methods with brightness and contrast. | Compare method list, grayscale weights, processing order and default. |
+| Color Balance, Hue / Sat+ | RGB color balance by tonal range and conditional HSL changes by hue range. | Compare tonal weighting, hue selection falloff, and parameter limits. |
+| Combined Adjustments, Photo Adjustments | Combined tonal and color controls in one sheet. Photo adds exposure, shadows and highlights. | Native adjustment math. Compare order, controls and reference defaults. |
+| Dream | Darkens the image using a Gaussian-blurred copy. | Matches the documented [algorithm structure](https://www.boltbait.com/pdn/CodeLab/help/tutorial/image/ui/). Compare radius, blending and edge pixels. |
+| Oil Paint+, Pastel | Uses neighborhood color buckets for a painted look. Adds blend for Oil Paint+ and a paper color mix for Pastel. | Texture, palette and brush behavior are approximations. |
+| Gaussian Blur+ | Blurs RGB, an individual color channel, alpha, or RGBA with an original-image blend. | Compare kernel, radius and transparent-boundary behavior. |
+| Sharpen Classic, Sharpen Landscape | Offers native unsharp filtering with radius and strength defaults for each command. | The legacy sharpening kernel and the landscape-specific processing still need matching. |
+| Complementary Colors | Draws swatches using an artist's RYB wheel approximation and four color schemes. | Compare wheel mapping, available schemes, and reference presentation. |
+| Level Horizon / Plumb Bob | Derives horizontal or vertical correction and zoom from two point coordinates. | Endpoints are entered in the effect sheet. On-canvas point placement and the guide overlay are pending. Compare transform sampling. |
+| Meme Maker | Renders two captions with font, separate size controls, insets and colored outlines. | Compare wrapping, alignment and text metrics. Core Text rendering can differ with the same font. |
+| Remove Dust | Replaces isolated bright or dark samples with a neighborhood median. | This approximates the published dust-removal workflow. Reference spot detection and clone-style replacement are pending. |
+| Seam Carving | Removes minimum-energy seams, protects partially transparent pixels, and leaves the removed area transparent at the right or bottom. | Compare seam energy, tie-breaking, and how Repeat and crop behave on previously carved images. |
+| Vignette Plus | Renders a colored radial vignette, including on a transparent layer. | Compare shape, edge mapping, and defaults. |
+| Calendar Creator | Renders a localized monthly calendar with week-start and color controls. | Holiday and birthday highlighting and the reference's layout options are pending. |
+| Chart / Graph | Accepts comma-separated values for bar, line and pie charts. | The spreadsheet-style data editor, richer labels and reference chart styling are pending. |
+| Dimensions | Draws dimension arrows and a label with angle, length, size and color controls. | Compare placement, arrow and line styles, and font controls. |
+| Flames | Renders deterministic seeded flames from the canvas edge or image luminance. | Native procedural approximation. Flame shape, noise and color controls differ. |
+| Gradients | Renders HSV gradients in four directions. | Compare gradient modes, color interpolation and placement controls. |
+| Grid / Checkerboard, Polygon / Stars | Draws the patterns and shapes with native color and geometry controls. | Compare cell sizing, origin, rotations, preset geometry and anti-aliased edges. |
+| Edge Detect Classic | Applies a directional convolution with an angle control. | Compare response and clipping with the legacy Paint.NET filter. |
+| Floyd–Steinberg Dithering | Diffuses color quantization error and preserves pixel alpha. | Compare palette, traversal, and treatment of selection boundaries. |
+| Text Fun Factory | Renders multiline text with a font, solid or gradient fill, outline, shadow and positioning. | The reference's tabs, additional styling, distortion and presets are pending. |
+
+The pack's bundled shapes and palettes are outside the implemented effect
+catalog. The comparison did not add third-party binaries or graphics to the
+repository. [Pack release thread](https://forums.paint.net/BoltBaitPluginPack)

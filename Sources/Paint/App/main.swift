@@ -183,14 +183,34 @@ let effectsMenu = NSMenu(title: "Effects")
 menu.addItem(withTitle: "Effects", action: nil, keyEquivalent: "").submenu = effectsMenu
 effectsMenu.addItem(withTitle: "Repeat Last Effect", action: #selector(PaintDocument.repeatEffect(_:)), keyEquivalent: "f")
 effectsMenu.addItem(.separator())
-let categories = Dictionary(grouping: RasterFilter.effects.enumerated()) { $0.element.category ?? "Other" }
-for category in categories.keys.sorted() {
+let effects = RasterFilter.effects.enumerated()
+for (index, filter) in effects where filter.category == nil {
+    let item = effectsMenu.addItem(withTitle: filter.title, action: #selector(PaintDocument.applyEffect(_:)),
+                                   keyEquivalent: "")
+    item.tag = index
+}
+let categories = Dictionary(grouping: effects.compactMap { index, filter in
+    filter.category.map { (index: index, filter: filter, category: $0) }
+}, by: \.category)
+let imageEffectCategories = Dictionary(grouping: ImageSourceEffect.allCases, by: \.category)
+let textEffectCategories = Dictionary(grouping: TextSourceEffect.allCases, by: \.category)
+for category in Set(categories.keys).union(imageEffectCategories.keys).union(textEffectCategories.keys).sorted() {
     let submenu = NSMenu(title: category)
     effectsMenu.addItem(withTitle: category, action: nil, keyEquivalent: "").submenu = submenu
-    for (index, filter) in categories[category, default: []] {
+    for (index, filter, _) in categories[category, default: []] {
         let title = filter.title + (filter.controls.isEmpty ? "" : "…")
         let item = submenu.addItem(withTitle: title, action: #selector(PaintDocument.applyEffect(_:)), keyEquivalent: "")
         item.tag = index
+    }
+    for effect in imageEffectCategories[category, default: []] {
+        let item = submenu.addItem(withTitle: effect.title + "…", action: #selector(PaintDocument.applyImageSourceEffect(_:)),
+                                   keyEquivalent: "")
+        item.tag = effect.rawValue
+    }
+    for effect in textEffectCategories[category, default: []] {
+        let item = submenu.addItem(withTitle: effect.title + "…", action: #selector(PaintDocument.applyTextSourceEffect(_:)),
+                                   keyEquivalent: "")
+        item.tag = effect.rawValue
     }
 }
 
